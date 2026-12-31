@@ -37,7 +37,6 @@ export function picture({v,engine,ui,setPlanet,toast}){
     if(engine.state[21+pin.planet])return toast('Himmelskörper zerstört')
     if(ui.planet!==pin.planet)setPlanet(pin.planet)
     v.anchor(pin.camera)
-    document.querySelector('#angle')?.classList.toggle('active',pin.camera.close)
   }
   panel.querySelector('.pin-replace').onclick=replace
   panel.querySelector('.pin-close').onclick=close

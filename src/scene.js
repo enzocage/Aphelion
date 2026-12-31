@@ -172,14 +172,15 @@ export function actors(v,engine,art){
       if(prev&&ui.smooth&&n.distanceToSquared(prev)<.01)n.lerp(prev,Math.exp(-dt*24)).normalize()
       const ground=height(n.x,n.y,n.z)
       const elev=Math.max(.016,ground)+(unit.layer===4?1.26:unit.layer===2?.62:0)
-      const size=s[i+16]*(unit.model===7?.844:1),p=v.project(n,elev+size*.62)
+      const size=s[i+16]*(unit.model===7?.844:1),heightAtCenter=elev+size*.62
+      const p=v.project(n,heightAtCenter)
       if(team&&s[i+26]===1){
-        if(p.visible){dot(p,7,'#210b0b');dot(p,5,color);projected.set(i,{...p,r:10})}
+        if(p.visible){dot(p,7,'#210b0b');dot(p,5,color);projected.set(i,{...p,r:10,height:heightAtCenter})}
         continue
       }
       if(v.camera.position.z>37&&!landing&&!wreck){
         if(p.visible){
-          projected.set(i,{...p,r:10})
+          projected.set(i,{...p,r:10,height:heightAtCenter})
           if(selection.has(i)&&s[i+9])trajectory(s,i,ui.orders,height,time)
           if(!unit.feature)symbol(p,unit,color,selection.has(i))
         }
@@ -226,7 +227,7 @@ export function actors(v,engine,art){
       }
       if(!p.visible)continue
       const r=Math.max(11,size*innerHeight*.068*scaled*(unit.model===7?3.7:2))
-      projected.set(i,{...p,r})
+      projected.set(i,{...p,r,height:heightAtCenter})
       if(!wreck && !landing){
         if(unit.layer===4)line(p,v.project(n,ground),'#aaffff88')
         if(s[i+11]<1||selection.has(i)||s[i]<s[i+15]||team&&!unit.feature){

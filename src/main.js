@@ -16,6 +16,7 @@ import {snapshot,readFrame,saveFrames,loadFrames} from './record.js'
 import {createIcons,Box,Zap,Gauge,Pause,Play,CircleHelp,Menu,ScanLine,Crosshair,Plus,Minus,History,ChevronsDown,Group,Octagon,Repeat,Trash2,Factory,Shield,Boxes,Volume2,VolumeX,Camera,Move,Swords,Route,Orbit} from 'lucide'
 import {loadEngine,FIRST,ROW,home,catalog,extra,MODS,SETTINGS} from './engine.js'
 import {view} from './view.js'
+import {wheelControl} from './zoom.js'
 import {models} from './models.js'
 import {V,front,spots} from './world.js'
 import {modes,formation,patrolRing} from './commands.js'
@@ -574,8 +575,42 @@ for(const bar of [$('#tabs'),$('#cards')]){
     }
   }
 }
+const speedInput=$('#zoomSpeed input')
+const speedOutput=$('#zoomSpeed output')
+speedInput.value=getSetting('aphelion.zoomSpeed')??100
+speedOutput.value=speedInput.value+' %'
+speedInput.oninput=()=>{
+  speedOutput.value=speedInput.value+' %'
+  saveSetting('aphelion.zoomSpeed',speedInput.value)
+}
+const readWheel=wheelControl()
+const magnification=$('#magnification')
+let zoomTimer,hover=null
+function zoom(steps,x,y){
+  if(!steps)return
+  const hit=x!=null&&!v.inOverview()?world.hit(x,y):null
+  v.changeZoom(steps,x,y,world.projected.get(hit)?.height)
+  const {factor}=v.zoomInfo()
+  magnification.value=Math.round(factor*100)+' %'
+  magnification.classList.add('show')
+  clearTimeout(zoomTimer)
+  zoomTimer=setTimeout(()=>magnification.classList.remove('show'),850)
+}
+function onWheel(e){
+  e.preventDefault()
+  if(blocked()||ui.drag)return
+  const steps=readWheel(e)*Number(speedInput.value)/100
+  if(e.currentTarget===canvas){
+    hover={x:e.clientX,y:e.clientY}
+    zoom(steps,hover.x,hover.y)
+  }else zoom(steps)
+}
+canvas.addEventListener('wheel',onWheel,{passive:false})
+$('#controls').addEventListener('wheel',onWheel,{passive:false})
+canvas.onpointerleave=()=>{hover=null;ui.preview=null;v.invalidate()}
 canvas.oncontextmenu=e=>e.preventDefault()
 canvas.onpointerdown=e=>{
+  if(e.button===1)e.preventDefault()
   music.start()
   canvas.setPointerCapture(e.pointerId)
   if(v.inOverview()){
@@ -585,6 +620,7 @@ canvas.onpointerdown=e=>{
   ui.drag={x:e.clientX,y:e.clientY,button:e.button,touch:e.pointerType==='touch',rotate:e.button===1||e.altKey||e.pointerType==='touch'||ui.landing,dx:0,dy:0}
 }
 canvas.onpointermove=e=>{
+  hover={x:e.clientX,y:e.clientY}
   if(v.inOverview()&&!ui.drag?.overview)return
   if(ui.build&&!v.inOverview())ui.preview=preview(e.clientX,e.clientY)
   const d=ui.drag
@@ -701,11 +737,11 @@ $('#load').onclick=()=>{
 $('#center').onclick=center
 $('#orbits').onclick=()=>{ui.drag=null;v.overview()}
 $('#angle').onclick=()=>{
-  const n=primary()?vec(s,primary()):v.pick(innerWidth/2,innerHeight/2)||front(0,.18)
+  const n=primary()?vec(s,primary()):v.pick()||front(0,.18)
   $('#angle').classList.toggle('active',v.cinematic(n))
 }
-$('#plus').onclick=()=>v.changeZoom(-3)
-$('#minus').onclick=()=>v.changeZoom(3)
+$('#plus').onclick=()=>zoom(-1)
+$('#minus').onclick=()=>zoom(1)
 $('#army').onclick=army
 $('#stop').onclick=stop
 $('#replay').onclick=toggleReplay
@@ -760,8 +796,10 @@ window.addEventListener('keydown',e=>{
   if(key==='h')modal(true)
   if(key==='x'&&s[16]===2&&active())s[25]=1-s[25]
   if(key==='f'){$('#hud').hidden=!$('#hud').hidden;$('#overlay').hidden=$('#hud').hidden}
-  if(key==='+')v.changeZoom(-3)
-  if(key==='-')v.changeZoom(3)
+  if(!e.ctrlKey&&!e.metaKey&&['+','=','-'].includes(key)){
+    e.preventDefault()
+    zoom(key==='-'?1:-1)
+  }
   if(/^[1-9]$/.test(key)){
     e.preventDefault()
     if(e.ctrlKey)groups.set(key,[...ui.selection].map(i=>[i,s[i+18]]))
@@ -798,7 +836,7 @@ function step(){
 }
 let last=performance.now(),acc=0,lastUi=0
 function frame(now){
-  const dt=Math.min(.35,(now-last)/1000)
+  const dt=Math.max(0,Math.min(.35,(now-last)/1000))
   last=now
   if(!net&&!paused&&!blocked()&&!ended){
     if(ui.landing){remaining-=dt;if(remaining<=0)deploy()}
@@ -818,18 +856,26 @@ function frame(now){
   if(now-lastUi>100||!menuKey){update();lastUi=now}
   ui.orders=cursor||net?null:orders
   ui.smooth=!ui.landing&&!cursor&&!paused&&!ended&&!blocked()
+  const {near,far}=v.zoomInfo()
+  if($('#plus').disabled!==near)$('#plus').disabled=near
+  if($('#minus').disabled!==far)$('#minus').disabled=far
   if(v.inOverview()){
     v.drawOverview(s,ui,dt)
     requestAnimationFrame(frame)
     return
   }
+  // Use one camera pose for picking, tactical icons, effects and geometry.
+  const moved=v.advance(dt)
+  if(moved&&hover&&ui.build)ui.preview=preview(hover.x,hover.y)
   world.render(s,ui,dt,now)
   fx.update(s,ui,paused||cursor||blocked()||ended?0:dt)
   pip.render(s)
-  v.render(dt,(!ui.landing&&!paused&&!ended&&!blocked())||!!ui.preview||!!cursor)
+  v.render((!ui.landing&&!paused&&!ended&&!blocked())||!!ui.preview||!!cursor)
   requestAnimationFrame(frame)
 }
 iconize()
 update()
+v.focus(vec(s,FIRST))
+v.advance(1)
 $('#loading').remove()
 requestAnimationFrame(frame)

@@ -2,6 +2,7 @@ import * as T from 'three'
 import {FIRST,ROW,catalog} from './engine.js'
 import {V,geometry,terrainData,randomStream,satelliteHeight} from './world.js'
 import {orbitState} from './systems.js'
+import {chartZoom} from './zoom.js'
 
 const tau=2*Math.PI
 const names=['Eos','Nyx']
@@ -71,6 +72,11 @@ export function overviewScene(renderer,engine,sky){
   const overlay=document.querySelector('#overlay')
   const ctx=overlay.getContext('2d')
   let config,planets=[],targets=[],yaw=0,incline=.78
+  const zoom=chartZoom()
+  let centerY=0,viewHeight=1
+  function zoomBy(steps,x=innerWidth/2,y=centerY){
+    zoom.change(steps,x/innerWidth-.5,(y-centerY)/viewHeight)
+  }
   function rotate(dx,dy){
     yaw+=dx*.007
     incline=T.MathUtils.clamp(incline+dy*.004,.32,.88)
@@ -89,6 +95,7 @@ export function overviewScene(renderer,engine,sky){
       body.geometry.dispose();body.material.dispose()
     }
     config=c
+    zoom.reset()
     planets=[globe(engine,c,false),globe(engine,c,true)]
     scene.add(...planets)
     yaw=0;incline=.78
@@ -148,7 +155,7 @@ export function overviewScene(renderer,engine,sky){
     }
     return total?total+' im Transfer · '+Math.ceil(time)+' s':''
   }
-  function draw(s,ui,c){
+  function draw(s,ui,c,dt){
     if(c!==config)rebuild(c)
     const w=innerWidth,h=innerHeight
     const compact=w<820||h<=620
@@ -156,7 +163,10 @@ export function overviewScene(renderer,engine,sky){
     ctx.clearRect(0,0,w,h)
     const top=compact?75:112,bottom=h-(compact?142:197)
     const space=Math.max(100,bottom-top)
-    const dist=Math.min(w*.41,space*.86)
+    centerY=(top+bottom)/2
+    viewHeight=space
+    const scale=zoom.advance(dt)
+    const dist=Math.min(w*.41,space*.86)*scale.factor
     const separation=dist*(.47+c.moonOrbit/75000)
     const radii=[dist*(.14+Math.min(.036,c.radius*.000031)),dist*(.076+Math.min(.045,c.moonRadius*.00006))]
     const sunRadius=dist*.183
@@ -170,8 +180,8 @@ export function overviewScene(renderer,engine,sky){
     const right=Math.max(sunRadius,earth.x+radii[0],moon.x+radii[1])
     const high=Math.max(sunRadius,earth.y+radii[0],moon.y+radii[1])
     const low=Math.min(-sunRadius,earth.y-radii[0],moon.y-radii[1])
-    const x0=w/2-(right+left)/2
-    const y0=(top+bottom)/2+(high+low)/2
+    const x0=w/2-(right+left)/2+scale.x*w
+    const y0=centerY+(high+low)/2+scale.y*space
     camera.left=-x0;camera.right=w-x0;camera.top=y0;camera.bottom=y0-h
     camera.updateProjectionMatrix()
     sun.scale.setScalar(sunRadius)
@@ -222,5 +232,5 @@ export function overviewScene(renderer,engine,sky){
     ctx.fillText(transit||(compact?'WELT WÄHLEN':'WELT WÄHLEN   ·   O ZURÜCK'),w/2,bottom-5)
     ctx.restore()
   }
-  return {draw,chooseBody,rotate}
+  return {draw,chooseBody,rotate,zoomBy,zoomInfo:zoom.info}
 }

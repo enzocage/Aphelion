@@ -41,8 +41,9 @@
       <button id="orbits" title="Sonnensystem (O)" aria-label="Sonnensystem"><i data-lucide="orbit"></i></button>
       <button id="center" title="Commander zentrieren (C)"><i data-lucide="crosshair"></i></button>
       <button id="angle" title="Bodenansicht (V)"><i data-lucide="camera"></i></button>
-      <button id="plus" title="Näher"><i data-lucide="plus"></i></button>
-      <button id="minus" title="Weiter"><i data-lucide="minus"></i></button>
+      <button id="plus" title="Vergrößern (+)" aria-label="Vergrößern"><i data-lucide="plus"></i></button>
+      <button id="minus" title="Verkleinern (−)" aria-label="Verkleinern"><i data-lucide="minus"></i></button>
+      <output id="magnification" aria-live="off"></output>
       <button id="replay" title="Zeitverlauf"><i data-lucide="history"></i></button>
     </div>
     <div id="toast"></div>
@@ -81,7 +82,8 @@
         <dt>G / R / P</dt><dd>Marsch / Angriff / Patrouille</dd>
         <dt>R oder P + links ziehen</dt><dd>Angriffsgebiet oder Kreispatrouille</dd>
         <dt>Mittel / Alt + ziehen</dt><dd>Planeten drehen</dd>
-        <dt>Mausrad / + −</dt><dd>Zoom</dd>
+        <dt>Mausrad</dt><dd>Am Mauszeiger zoomen, mit Umschalt besonders fein</dd>
+        <dt>+ / −</dt><dd>In der Bildmitte zoomen</dd>
         <dt>Umschalt</dt><dd>Auswahl erweitern, Wegpunkt anhängen oder fünf Einheiten bauen</dd>
         <dt>Strg + 1–9 / 1–9</dt><dd>Gruppe speichern / auswählen</dd>
         <dt>C / A / S</dt><dd>Commander / Armee / Stopp</dd>
@@ -98,6 +100,7 @@
     <section id="menuBody">
       <div class="match-grid"><button id="nextTrack">Mech Strike</button><button class="film"><i data-lucide="play"></i>Trailer · 0:10</button></div>
       <label id="volume">LAUTSTÄRKE <input aria-label="Musiklautstärke" type="range" min="0" max="100" step="1"><output></output></label>
+      <label id="zoomSpeed">MAUSRAD-ZOOM <input aria-label="Zoomgeschwindigkeit des Mausrads" type="range" min="25" max="175" step="5" value="100"><output>100 %</output></label>
       <p id="result">Partie starten oder fortsetzen</p>
       <div class="match-grid">
         <button id="war">Sternenfeldzug</button><button id="systems">Systemeditor</button>

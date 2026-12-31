@@ -14,7 +14,9 @@ Im Quellcodepaket startet auch die **index.html** im obersten Ordner direkt. Die
 - **Rechtsklick** bewegt, greift an, repariert oder verwertet Wracks. Ziehen mit rechts legt eine Formation fest. **S** stoppt. **C** zentriert den Commander und **A** wählt die Kampfgruppe.
 - **G** befiehlt einen Marsch, **R** lässt die Gruppe unterwegs zum Kampf anhalten. **P** schickt sie auf Patrouille zwischen Start und Ziel. **Umschalt** hängt weitere Wegpunkte an einen Marsch oder Angriff an. Ein neuer Auftrag beendet eine laufende Patrouille.
 - Bei aktivem **R** oder **P** mit links einen Kreis aufziehen. Die Gruppe greift zum Befehlszeitpunkt geortete Gegner im Kreis an und rückt ins Zentrum vor oder patrouilliert über acht Punkte am Rand. Baubots reparieren unterwegs, helfen bei nahen Baustellen und verwerten Wracks.
-- **Alt + Ziehen** oder die mittlere Maustaste dreht den Planeten. Das Mausrad zoomt. **V** wechselt die Perspektive, **F** schaltet die Oberfläche um. **H** zeigt die Hilfe.
+- **Alt + Ziehen** oder die mittlere Maustaste dreht den Planeten. **V** wechselt die Perspektive, **F** schaltet die Oberfläche um. **H** zeigt die Hilfe.
+- **Mausrad** zoomt am Mauszeiger. Ein Raster vergrößert die Ansicht standardmäßig um etwa 8 Prozent. **Umschalt + Mausrad** macht Viertelschritte. **+** und **−** zoomen zur Mitte der freien Spielfläche. Im Partiemenü lässt sich die Empfindlichkeit des Mausrads zwischen 25 und 175 Prozent einstellen.
+- Beim Herauszoomen passt der ganze Planet zwischen Ressourcenleiste und Baupalette. Mit **F** nutzt er die volle Fensterfläche. Die Systemansicht hat einen eigenen Zoom und öffnet sich über **O** oder das Orbitsymbol.
 - **Leertaste** pausiert. Das Tempo lässt sich oben rechts bis 8× erhöhen. Das Uhrsymbol rechts öffnet den Rückblick. Die Live-Partie läuft dabei weiter.
 - **M** schaltet die Musik stumm. Im Menü wechselt der Titel per Klick. Die Lautstärke wird nach Möglichkeit lokal gespeichert.
 - **D**, **E** und **U** geben Reparatur-, Verwertungs- und Übernahmebefehle. Mit links ein einzelnes Ziel wählen oder einen Kreis aufziehen. **B** feuert den Impuls des Commanders auf einen Punkt.
@@ -114,4 +116,4 @@ Die folgenden 13 Fälle sind in `test/game.test.js`, `test/combat.test.js` und `
 | 12 | 500 Bots queren den schmalen Mauerdurchlass und erreichen die andere Seite. |
 | 13 | Nach 3.000 weiteren Simulationsschritten lässt sich die frühere Momentaufnahme mitsamt Geschossen identisch wiederherstellen, ohne die laufende Partie zu verändern. |
 
-Weitere Tests prüfen Kampagnenverlauf, Kartengenerator, Befehle, LAN, Mehrparteiengefechte, Planetenwaffen, Offline-Medien und das Verhalten bei gesperrtem Browserspeicher.
+Weitere Tests prüfen Kampagnenverlauf, Kartengenerator, Befehle, LAN, Mehrparteiengefechte, Planetenwaffen, Offline-Medien und das Verhalten bei gesperrtem Browserspeicher. `test/zoom.test.js` prüft die Mausrad- und Touchpad-Steuerung, die Kameraposition am Planetenrand und den Bildausschnitt in Hoch- und Querformat.

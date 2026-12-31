@@ -3,15 +3,18 @@ import {environment,sky,V,R,resourcePoints,satelliteHeight,selectWorld} from './
 import {defaultSystem,normalizeSystem,orbitState} from './systems.js'
 import {pads} from './metal.js'
 import {overviewScene} from './overview.js'
+import {surfaceCamera} from './camera.js'
 
 export function view(engine,canvas) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false})
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFSoftShadowMap
   const scene=new T.Scene()
-  const camera=new T.PerspectiveCamera(29,1,.1,180)
   const moon=sky(scene,renderer,engine)
   const globe=new T.Group()
+  const orbit=surfaceCamera(globe.quaternion)
+  const {camera,north,project}=orbit
+  let dirty=true
   let config=defaultSystem,body=0,space=null,overviewOn=false
   function overview(on=!overviewOn){
     if(overviewOn===!!on)return overviewOn
@@ -20,17 +23,16 @@ export function view(engine,canvas) {
     dirty=true
     return overviewOn
   }
-  function drawOverview(s,ui){
+  function drawOverview(s,ui,dt){
     if(!overviewOn)return
     space??=overviewScene(renderer,engine,scene)
-    space.draw(s,ui,config)
+    space.draw(s,ui,config,dt)
   }
   function chooseBody(x,y){
     return overviewOn&&space?space.chooseBody(x,y):null
   }
   const terrain=[],sites=[]
   function planet(id){
-    if(overviewOn&&zoom>40)zoom=31
     overview(false)
     dirty=true;body=id
     sites[id]??=resourcePoints(config,id?(x,y,z)=>satelliteHeight(config.moon,x,y,z):engine.height,!!id)
@@ -78,87 +80,64 @@ export function view(engine,canvas) {
   const rim=new T.DirectionalLight(0x61adff,1.46)
   rim.position.set(6,5,-9)
   scene.add(rim)
-  const ray=new T.Raycaster()
-  const target=new T.Quaternion()
-  let zoom=31,distance=zoom,close=false,dirty=true,locked=false
+  const header=document.querySelector('#hud header'),footer=document.querySelector('#hud footer')
   system(defaultSystem)
-  function alignNorth(q){
-    if(!locked)return
-    const pole=V(0,1,0).applyQuaternion(q)
-    if(Math.hypot(pole.x,pole.y)>1e-5)q.premultiply(new T.Quaternion().setFromAxisAngle(V(0,0,1),Math.atan2(pole.x,pole.y)))
-  }
-  function north(on=!locked){
-    locked=!!on
-    alignNorth(target);dirty=true
-    return locked
-  }
   function anchor(a){
     if(a){
       overview(false)
-      close=!!a.close
-      zoom=T.MathUtils.clamp(a.zoom,14,52)
-      target.fromArray(a.quaternion).normalize()
-      north(a.north??false)
+      document.querySelector('#angle').classList.toggle('active',!!a.close)
     }
-    return {zoom,close,north:locked,quaternion:target.toArray()}
+    return orbit.anchor(a)
   }
-  function cinematic(n,enable=!close){
-    close=enable
-    zoom=close?16.5:31
-    focus(n)
-    return close
+  function cinematic(n,enable){
+    overview(false)
+    return orbit.cinematic(n,enable)
+  }
+  function layout(){
+    const top=header.getBoundingClientRect().bottom
+    const bottom=footer.getBoundingClientRect().top||innerHeight
+    orbit.resize(innerWidth,innerHeight,top,bottom)
+    dirty=true
   }
   function resize(){
-    dirty=true
     const w=innerWidth,h=innerHeight
-    camera.aspect=w/h
-    camera.fov=2*Math.atan(.267*Math.max(1,1.24/camera.aspect))*180/Math.PI
-    camera.updateProjectionMatrix()
+    layout()
     renderer.setPixelRatio(Math.min(1.7,devicePixelRatio))
     renderer.setSize(w,h,false)
     const size=Math.tan(camera.fov*Math.PI/360)*85
     moon.position.set(size*.735*camera.aspect,size*1.013,-54)
   }
   window.addEventListener('resize',resize)
+  const observer=new ResizeObserver(layout)
+  observer.observe(header);observer.observe(footer)
   function rotate(dx,dy){
     if(overviewOn)return space?.rotate(dx,dy)
-    const scale=.00195*(distance-R)/21
-    target.premultiply(new T.Quaternion().setFromEuler(new T.Euler(dy*scale,dx*scale,0))).normalize()
-    alignNorth(target)
+    orbit.rotate(dx,dy)
   }
   function focus(n){
     overview(false)
-    target.premultiply(new T.Quaternion().setFromUnitVectors(n.clone().applyQuaternion(target),V(0,close?.71:.15,1).normalize()))
-    alignNorth(target)
+    orbit.focus(n)
   }
-  function changeZoom(delta){
-    if(overviewOn){
-      if(delta<0)overview(false)
-      return
-    }
-    if(delta>0&&zoom+delta>52)return overview(true)
-    zoom=T.MathUtils.clamp(zoom+delta,14,52)
+  function changeZoom(steps,x,y,height){
+    if(overviewOn)return space?.zoomBy(steps,x,y)
+    orbit.zoomBy(steps,x,y,height==null?undefined:R+height)
   }
-  canvas.addEventListener('wheel',e=>{e.preventDefault();changeZoom(Math.sign(e.deltaY)*1.7)},{passive:false})
+  function zoomInfo(){
+    return overviewOn&&space?space.zoomInfo():orbit.zoomInfo()
+  }
   function pick(x,y){
-    if(overviewOn)return null
-    ray.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},camera)
-    const hit=ray.ray.intersectSphere(new T.Sphere(V(),10.12),V())
-    return hit?globe.worldToLocal(hit).normalize():null
+    return overviewOn?null:orbit.pick(x,y)
   }
-  function project(n,h=0){
-    const p=n.clone().applyQuaternion(globe.quaternion)
-    const visible=p.z>R/distance
-    p.multiplyScalar(R+h).project(camera)
-    return {x:(1+p.x)*innerWidth/2,y:(1-p.y)*innerHeight/2,visible}
+  function advance(dt){
+    if(overviewOn)return false
+    const moved=orbit.advance(dt)
+    dirty=dirty||moved
+    return moved
   }
   // Pin a separate perspective of the terrain. Units and intelligence are
   // composited live, so a hidden contact cannot persist in the pinned image.
   function capture(a,w,h){
-    const pin=new T.PerspectiveCamera(29,w/h,.1,180)
-    pin.position.z=a.zoom
-    pin.rotation.x=a.close?Math.atan2(6.39,a.zoom-8.99):0
-    pin.updateMatrixWorld()
+    const pin=orbit.insetCamera(a,w/h)
     const pose=new T.Quaternion().fromArray(a.quaternion)
     const previous=globe.quaternion.clone()
     const hidden=globe.children.filter(m=>m.visible&&m!==terrain[body])
@@ -190,19 +169,9 @@ export function view(engine,canvas) {
     }
     return {image,project,config}
   }
-  function render(dt,animated){
-    const pitch=close?Math.atan2(6.39,distance-8.99):0
-    const moving=Math.abs(distance-zoom)>.001||globe.quaternion.angleTo(target)>.0001||Math.abs(camera.rotation.x-pitch)>.0001
-    if(!moving&&!dirty&&!animated)return
+  function render(animated){
+    if(!dirty&&!animated)return
     dirty=false
-    const t=1-Math.exp(-dt*12)
-    distance+=(zoom-distance)*t
-    camera.position.z=distance
-    camera.rotation.x+=(pitch-camera.rotation.x)*t
-    camera.setViewOffset(innerWidth,innerHeight,0,close?0:-innerHeight*(camera.aspect<.82?.025:.265)*Math.min(1,(distance-14)/17),innerWidth,innerHeight)
-    camera.updateMatrixWorld()
-    globe.quaternion.slerp(target,t)
-    alignNorth(globe.quaternion)
     if(body===0&&(config.seed!==0||config.phase!==defaultSystem.phase||config.moonOrbit!==defaultSystem.moonOrbit||config.mass!==defaultSystem.mass)){
       const orbit=orbitState(config,engine.state[0]).relative
       const size=Math.tan(camera.fov*Math.PI/360)*85
@@ -212,5 +181,5 @@ export function view(engine,canvas) {
     }
     renderer.render(scene,camera)
   }
-  return {overview,inOverview:()=>overviewOn,drawOverview,chooseBody,system,capture,get config(){return config},north,anchor,cinematic,invalidate:()=>dirty=true,planet,renderer,globe,camera,rotate,focus,changeZoom,pick,project,render}
+  return {advance,zoomInfo,overview,inOverview:()=>overviewOn,drawOverview,chooseBody,system,capture,get config(){return config},north,anchor,cinematic,invalidate:()=>dirty=true,planet,renderer,globe,camera,rotate,focus,changeZoom,pick,project,render}
 }

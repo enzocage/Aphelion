@@ -45,14 +45,14 @@ Für einen Mondtransfer baust du einen Raumhafen und einen Orbitalbauer. Wähle 
 
 ## Screenshots
 
-Alle zehn Aufnahmen zeigen das Spiel in 1.600 × 900 Pixeln. Ein Klick öffnet das jeweilige Bild in voller Größe.
+Das [Titelbild](#aphelion) und die neun weiteren [Spielaufnahmen](docs/screenshots) stammen aus der Offline-Version. Ein Klick auf ein Bild öffnet es in voller Größe mit 1.600 × 900 Pixeln.
 
 | Am Boden | Im Orbit |
 | :--- | :--- |
-| ![Markierte Landezone und Baupalette auf Eos](docs/screenshots/02-landung.jpg) **Landung** · Wähle den Startpunkt für deine Basis. | ![Gesamter Planet Eos zwischen Ressourcenleiste und Baupalette](docs/screenshots/03-eos.jpg) **Eos** · Behalte die ganze Hemisphäre im Blick. |
-| ![Ausgewählte Fahrzeuge mit Patrouillenroute vor der Basis](docs/screenshots/04-patrouille.jpg) **Patrouille** · Sichere mit deiner Kampfgruppe ein Gebiet. | ![Sonne Helios mit den Umlaufbahnen von Eos und Nyx](docs/screenshots/05-helios.jpg) **Helios** · Wechsle zwischen den beiden Welten. |
-| ![Blaue und rote Panzer im Feuergefecht vor dem Commander](docs/screenshots/06-gefecht.jpg) **Sandkasten** · Teste zwei Armeen im direkten Gefecht. | ![Metallwelt Nyx mit fünf goldenen Standorten für Lichtanker](docs/screenshots/07-nyx.jpg) **Nyx** · Besetze die fünf Standorte der Lichtanker. |
-| ![Systemeditor mit der Lavakarte Zinnober und Geländereglern](docs/screenshots/08-systemeditor.jpg) **Systemeditor** · Passe Gebirge, Wasser und Rohstoffe an. | ![Sternenkarte der Kampagne mit einer erkundeten Mission](docs/screenshots/09-sternenfeldzug.jpg) **Sternenfeldzug** · Erkunde den nächsten Stern. |
+| ![Markierte Landezone und Baupalette auf Eos](docs/screenshots/02-landung.jpg)<br>**Landung** · Wähle den Startpunkt für deine Basis. | ![Gesamter Planet Eos zwischen Ressourcenleiste und Baupalette](docs/screenshots/03-eos.jpg)<br>**Eos** · Behalte die ganze Hemisphäre im Blick. |
+| ![Ausgewählte Fahrzeuge mit Patrouillenroute vor der Basis](docs/screenshots/04-patrouille.jpg)<br>**Patrouille** · Sichere mit deiner Kampfgruppe ein Gebiet. | ![Sonne Helios mit den Umlaufbahnen von Eos und Nyx](docs/screenshots/05-helios.jpg)<br>**Helios** · Wechsle zwischen den beiden Welten. |
+| ![Blaue und rote Panzer im Feuergefecht vor dem Commander](docs/screenshots/06-gefecht.jpg)<br>**Sandkasten** · Teste zwei Armeen im direkten Gefecht. | ![Metallwelt Nyx mit fünf goldenen Standorten für Lichtanker](docs/screenshots/07-nyx.jpg)<br>**Nyx** · Besetze die fünf Standorte der Lichtanker. |
+| ![Systemeditor mit der Lavakarte Zinnober und Geländereglern](docs/screenshots/08-systemeditor.jpg)<br>**Systemeditor** · Passe Gebirge, Wasser und Rohstoffe an. | ![Sternenkarte der Kampagne mit einer erkundeten Mission](docs/screenshots/09-sternenfeldzug.jpg)<br>**Sternenfeldzug** · Erkunde den nächsten Stern. |
 
 ### Zinnober
 

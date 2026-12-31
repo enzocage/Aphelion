@@ -1,6 +1,12 @@
 # Aphelion
 
-Ein eigenständiger, früher Low-Poly-RTS-Prototyp für WebGL 2. Die Spiellogik, Formen und Geländeberechnungen stehen in Blood. Three.js stellt die Szene dar. Die Oberfläche, die Eingabe, die Musik und der lokale Spielverlauf laufen in JavaScript.
+Führe deinen Commander auf Eos in die Schlacht. Sichere Kristallfelder, errichte Fabriken und schicke deine Armee über den Orbit bis nach Nyx.
+
+[**Spiel herunterladen**](https://github.com/enzocage/Aphelion/raw/refs/heads/main/index.html) · [Steuerung](#spielen) · [Screenshots](#screenshots) · [Entwicklung](#entwicklung) · [LAN](README-lan.md)
+
+![Der vierbeinige Commander mit leuchtendem Reaktorkern zwischen Kraftwerk, Radar und Fabrik auf Eos](docs/screenshots/01-commander.jpg)
+
+Aphelion ist ein eigenständiger, früher Low-Poly-RTS-Prototyp für WebGL 2. Die Spiellogik, Formen und Geländeberechnungen stehen in Blood. Three.js stellt die Szene dar. Die Oberfläche, die Eingabe, die Musik und der lokale Spielverlauf laufen in JavaScript.
 
 ## Spielen
 
@@ -37,6 +43,21 @@ Die Baupalette hängt von der Auswahl ab. Umschalt-Klick in einer Fabrik bestell
 
 Für einen Mondtransfer baust du einen Raumhafen und einen Orbitalbauer. Wähle diesen aus und klicke mit rechts auf Nyx. Klicke dann auf den gewünschten Ankunftsort. Zum Verbinden zweier Sprungtore wählst du das erste aus, wechselst bei Bedarf den Planeten und klickst mit rechts auf das zweite. Bodentruppen betreten das verknüpfte Tor per Rechtsklick.
 
+## Screenshots
+
+Alle zehn Aufnahmen zeigen das Spiel in 1.600 × 900 Pixeln. Ein Klick öffnet das jeweilige Bild in voller Größe.
+
+| Am Boden | Im Orbit |
+| :--- | :--- |
+| ![Markierte Landezone und Baupalette auf Eos](docs/screenshots/02-landung.jpg) **Landung** · Wähle den Startpunkt für deine Basis. | ![Gesamter Planet Eos zwischen Ressourcenleiste und Baupalette](docs/screenshots/03-eos.jpg) **Eos** · Behalte die ganze Hemisphäre im Blick. |
+| ![Ausgewählte Fahrzeuge mit Patrouillenroute vor der Basis](docs/screenshots/04-patrouille.jpg) **Patrouille** · Sichere mit deiner Kampfgruppe ein Gebiet. | ![Sonne Helios mit den Umlaufbahnen von Eos und Nyx](docs/screenshots/05-helios.jpg) **Helios** · Wechsle zwischen den beiden Welten. |
+| ![Blaue und rote Panzer im Feuergefecht vor dem Commander](docs/screenshots/06-gefecht.jpg) **Sandkasten** · Teste zwei Armeen im direkten Gefecht. | ![Metallwelt Nyx mit fünf goldenen Standorten für Lichtanker](docs/screenshots/07-nyx.jpg) **Nyx** · Besetze die fünf Standorte der Lichtanker. |
+| ![Systemeditor mit der Lavakarte Zinnober und Geländereglern](docs/screenshots/08-systemeditor.jpg) **Systemeditor** · Passe Gebirge, Wasser und Rohstoffe an. | ![Sternenkarte der Kampagne mit einer erkundeten Mission](docs/screenshots/09-sternenfeldzug.jpg) **Sternenfeldzug** · Erkunde den nächsten Stern. |
+
+### Zinnober
+
+![Commander und Basis auf einer dunklen Landzunge der leuchtenden Lavawelt Zinnober](docs/screenshots/10-zinnober.jpg)
+
 ## Entwicklung
 
 Für die Weboberfläche und die mitgelieferte `public/game.wasm` reichen Node.js 24 und npm.
@@ -58,7 +79,7 @@ npm run release
 npm test
 ```
 
-`engine/bloodshot.blood` enthält den benötigten Geometrieauszug aus [Bloodshot](https://github.com/anomalyco/bloodshot/tree/78bab21877f5a845ae6ff08d9bc53a455de41bc7/src/geometry/mesh). Die MIT-Lizenz liegt daneben. Es wird kein Filmrenderer gestartet. Die Gestaltung und Modelle sind für dieses Projekt entstanden. Die Spielwerte in `src/catalog.json` basieren auf dem gelieferten Spezifikationsdokument. Die acht Musikdateien und das unveränderte Video in `public/trailer.mp4` stammen aus den bereitgestellten Uploads. Vor einer Veröffentlichung bitte die Rechte an diesen Medien prüfen.
+`engine/bloodshot.blood` enthält den benötigten Geometrieauszug aus [Bloodshot](https://github.com/anomalyco/bloodshot/tree/78bab21877f5a845ae6ff08d9bc53a455de41bc7/src/geometry/mesh). Die MIT-Lizenz liegt daneben. Es wird kein Filmrenderer gestartet. Die Gestaltung und Modelle sind für dieses Projekt entstanden. In `engine/facets.blood` entstehen die Profile der Fahrzeuge, des Commanders und der Vegetation. Das Gelände unterteilt große Dreiecke an Küsten und Berghängen. `src/landscape.js` blendet verdeckte Landschaftsobjekte aus und vereinfacht entfernte Bäume. Die Spielwerte in `src/catalog.json` basieren auf dem gelieferten Spezifikationsdokument. Die acht Musikdateien und das unveränderte Video in `public/trailer.mp4` stammen aus den bereitgestellten Uploads. Vor einer Veröffentlichung bitte die Rechte an diesen Medien prüfen.
 
 ## Stand der Spielregeln
 

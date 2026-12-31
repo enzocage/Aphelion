@@ -13,6 +13,10 @@ pub fn mesh(mut output: [f32], sides: u32, count: u32) -> u32 {
     } else {
         bloodshot.Mesh3D.lathe(path, sides.to_u64())
     }
+    expand_mesh(mut output, m)
+}
+
+priv fn expand_mesh(mut output: [f32], m: bloodshot.Mesh3D) -> u32 {
     if m.indices.len()*3 > output.len { return 0u32 }
     for i in 0..m.indices.len() {
         let v = m.positions[m.indices[i].to_u64()]

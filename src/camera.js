@@ -195,8 +195,14 @@ export function surfaceCamera(orientation=new Quaternion()){
     }
     return true
   }
+  // Blend into tactical symbols before the full globe fits, including on
+  // narrow portrait windows with a smaller distance to the far limit.
+  function tacticalBlend(){
+    const end=Math.min(far,39)
+    return smoothstep(camera.position.z,Math.max(home,end-5),end)
+  }
   function zoomInfo(){
     return {factor:Math.exp(altitude(home)-target),near:target<=altitude(near),far:target>=altitude(far)}
   }
-  return {camera,insetCamera,advance,resize,focus,zoomBy,zoomInfo,rotate,north,anchor,cinematic,pick,project}
+  return {camera,insetCamera,tacticalBlend,advance,resize,focus,zoomBy,zoomInfo,rotate,north,anchor,cinematic,pick,project}
 }

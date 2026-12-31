@@ -17,6 +17,16 @@ export async function loadEngine(bytes) {
     if (!n) throw Error('Ungültiges Mesh')
     return view().slice(0,n)
   }
+  function shape(kind){
+    const count=api.game_shape(ptr,capacity,kind)
+    if(!count)throw Error('Unbekannte Form '+kind)
+    return new Float32Array(api.memory.buffer,ptr,count).slice()
+  }
+  function surface({seed,water,height,scale}){
+    const count=api.game_surface(ptr,capacity,seed,water,height,scale)
+    if(!count)throw Error('Gelände konnte nicht erstellt werden')
+    return new Float32Array(api.memory.buffer,ptr,count).slice()
+  }
   function model(kind){
     const n = api.game_model(ptr,capacity,kind)
     return new Float32Array(api.memory.buffer,ptr,n).slice()
@@ -47,7 +57,7 @@ export async function loadEngine(bytes) {
     if(!state.length)state=new Float32Array(api.memory.buffer,statePtr,n)
     return api.game_height(x,y,z,state[SETTINGS],state[SETTINGS+1],state[SETTINGS+2],state[SETTINGS+3])
   }
-  return {mesh,model,height,sample:api.game_height,command,route,
+  return {mesh,shape,surface,model,height,sample:api.game_height,command,route,
     get state(){return new Float32Array(api.memory.buffer,statePtr,n)}
   }
 }

@@ -149,6 +149,7 @@ export function view(engine,canvas) {
       globe.quaternion.copy(pose)
       for(const m of hidden)m.visible=false
       renderer.setRenderTarget(target)
+      terrain[body].userData.prepare(pin,pose)
       renderer.render(scene,pin)
       renderer.readRenderTargetPixels(target,0,0,w,h,rgba)
     }finally{
@@ -171,6 +172,7 @@ export function view(engine,canvas) {
   }
   function render(animated){
     if(!dirty&&!animated)return
+    if(dirty)terrain[body].userData.prepare(camera,globe.quaternion)
     dirty=false
     if(body===0&&(config.seed!==0||config.phase!==defaultSystem.phase||config.moonOrbit!==defaultSystem.moonOrbit||config.mass!==defaultSystem.mass)){
       const orbit=orbitState(config,engine.state[0]).relative
@@ -181,5 +183,5 @@ export function view(engine,canvas) {
     }
     renderer.render(scene,camera)
   }
-  return {advance,zoomInfo,overview,inOverview:()=>overviewOn,drawOverview,chooseBody,system,capture,get config(){return config},north,anchor,cinematic,invalidate:()=>dirty=true,planet,renderer,globe,camera,rotate,focus,changeZoom,pick,project,render}
+  return {advance,zoomInfo,tacticalBlend:orbit.tacticalBlend,overview,inOverview:()=>overviewOn,drawOverview,chooseBody,system,capture,get config(){return config},north,anchor,cinematic,invalidate:()=>dirty=true,planet,renderer,globe,camera,rotate,focus,changeZoom,pick,project,render}
 }

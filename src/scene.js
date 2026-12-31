@@ -22,8 +22,8 @@ export function actors(v,engine,art){
     }
     group.setMatrixAt(group.count++,matrix)
   }
-  function symbol(p,unit,color,selected){
-    ctx.save();ctx.translate(p.x,p.y)
+  function symbol(p,unit,color,selected,alpha){
+    ctx.save();ctx.translate(p.x,p.y);ctx.globalAlpha=alpha
     ctx.fillStyle=color;ctx.strokeStyle='#051528';ctx.lineWidth=2
     ctx.beginPath()
     if(unit.model===7||unit.layer===4){
@@ -124,7 +124,10 @@ export function actors(v,engine,art){
     const seen=new Set()
     for(const group of batches.values())group.count=0
     const time=now/1000
-    const scaled=10/(v.camera.position.z-10||20)
+    const scaled=h*.5*v.camera.projectionMatrix.elements[5]/(v.camera.position.z-10)
+    const strategic=landing||overlay.hidden?0:v.tacticalBlend()
+    art.opacity(1-strategic)
+    ringMat.opacity=.9*(1-strategic)
     if(!landing&&s[26]!==lastBlast){lastBlast=s[26];flash=s[26]?1:0}
     if(flash>0&&s[23]===planet){
       flash-=dt*.62
@@ -178,11 +181,11 @@ export function actors(v,engine,art){
         if(p.visible){dot(p,7,'#210b0b');dot(p,5,color);projected.set(i,{...p,r:10,height:heightAtCenter})}
         continue
       }
-      if(v.camera.position.z>37&&!landing&&!wreck){
+      if(strategic===1){
         if(p.visible){
           projected.set(i,{...p,r:10,height:heightAtCenter})
           if(selection.has(i)&&s[i+9])trajectory(s,i,ui.orders,height,time)
-          if(!unit.feature)symbol(p,unit,color,selection.has(i))
+          if(!unit.feature&&!wreck)symbol(p,unit,color,selection.has(i),1)
         }
         continue
       }
@@ -197,7 +200,7 @@ export function actors(v,engine,art){
       obj.userData.direction=n
       const mark=obj.children.at(-1)
       mark.renderOrder=3
-      mark.visible=selection.has(i)&&!landing&&!wreck
+      mark.visible=selection.has(i)&&!landing&&!wreck&&!overlay.hidden
       mark.position.y=.125
       mark.scale.setScalar(unit.model===7?1.91:1.19)
       position(obj,n,elev,size,s[i+19])
@@ -226,9 +229,10 @@ export function actors(v,engine,art){
         }
       }
       if(!p.visible)continue
-      const r=Math.max(11,size*innerHeight*.068*scaled*(unit.model===7?3.7:2))
+      const r=T.MathUtils.lerp(Math.max(11,size*scaled*(unit.model===7?1.35:.73)),10,strategic)
       projected.set(i,{...p,r,height:heightAtCenter})
       if(!wreck && !landing){
+        ctx.globalAlpha=1-strategic
         if(unit.layer===4)line(p,v.project(n,ground),'#aaffff88')
         if(s[i+11]<1||selection.has(i)||s[i]<s[i+15]||team&&!unit.feature){
           const width=Math.min(67,Math.max(21,r*1.35)),x=p.x-width/2,y=p.y-r-8
@@ -240,8 +244,10 @@ export function actors(v,engine,art){
           ctx.fillStyle='#ffbc52'
           ctx.fillRect(p.x-22,p.y+12,44*Math.min(1,s[extra(i)+4]/s[i]),4)
         }
-        if(s[i+13]!==obj.userData.shots&&s[i+13]>0&&s[extra(i)+6]===0)fx.push({p,i:s[i+14],ttl:.21,color:team?'#ff6926':'#68efff'})
+        if(s[i+13]!==obj.userData.shots&&s[i+13]>0&&s[extra(i)+6]===0)fx.push({source:i,i:s[i+14],ttl:.21,color:team?'#ff6926':'#68efff'})
         obj.userData.shots=s[i+13]
+        ctx.globalAlpha=1
+        if(strategic&&!unit.feature)symbol(p,unit,color,selection.has(i),strategic)
         if(selection.has(i)&&s[i+9])trajectory(s,i,ui.orders,height,time)
         if(selection.has(i)&&s[i+17]===3){
           const q=v.project(vec(s,i+3),.12)
@@ -273,11 +279,11 @@ export function actors(v,engine,art){
     }
     for(const [id,obj] of pool)if(!seen.has(id)){if(obj.parent)v.globe.remove(obj);pool.delete(id)}
     for(let j=fx.length-1;j>=0;j--){
-      const f=fx[j],b=projected.get(f.i)
+      const f=fx[j],a=projected.get(f.source),b=projected.get(f.i)
       f.ttl-=dt
-      if(!b||f.ttl<0){fx.splice(j,1);continue}
+      if(!a||!b||f.ttl<0){fx.splice(j,1);continue}
       ctx.shadowBlur=14;ctx.shadowColor=f.color
-      line(f.p,b,f.color,3);line(f.p,b,'#fff',1);dot(b,6,'#ffe9ae')
+      line(a,b,f.color,3);line(a,b,'#fff',1);dot(b,6,'#ffe9ae')
       ctx.shadowBlur=0
     }
     drawProjectiles({s,ctx,v,planet,height})

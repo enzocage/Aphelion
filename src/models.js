@@ -3,29 +3,23 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {V,geometry,R} from './world.js'
 
 export function models(engine, renderer){
-  const shapes=[
-    geometry(engine.mesh(4,[0,0,.62,0,.707,.14,.707,.8,.60,1,0,1])).rotateY(Math.PI*.25),
-    geometry(engine.mesh(10,[0,0,.9,0,1,.15,1,.77,.89,1,0,1])),
-    geometry(engine.mesh(6,[0,0,1,.05,.79,.65,0,1]))
-  ]
-  const material=new T.MeshStandardMaterial({vertexColors:true,transparent:true,metalness:.23,roughness:.55})
-  const palette=[0x132036,0x405169,0xe3efff,0x018ed9,0x50ffff,0x061831,0xffac37]
+  const shapes=[0,1,2].map(key=>geometry(engine.shape(key)))
+  shapes[0].rotateY(Math.PI*.25)
+  const material=new T.MeshStandardMaterial({vertexColors:true,transparent:true,metalness:.13,roughness:.69})
+  const portraitMaterial=material.clone()
+  function opacity(value){material.opacity=value}
+  const palette=[0x0b162b,0x44597e,0xf2f6ff,0x007ff1,0x42faff,0x051228,0xffb345]
   const colors=[palette,palette.map((c,i)=>i===3?0xff3216:i===4?0xff7339:i===2?0xffe6d7:c),palette.map((c,i)=>i===3?0x807367:i===4?0xffdb5e:c)]
   colors.push(palette.map((c,i)=>i===3?0x9942eb:i===4?0xf9a8ff:c))
   colors.push(palette.map((c,i)=>i===3?0x04a76f:i===4?0xb5ff8b:c))
-  const profiles=[
-    geometry(engine.mesh(8,[0,0,.78,0,1,.1,1,.86,.81,1,0,1])),
-    geometry(engine.mesh(5,[0,0,.58,0,1,.14,.67,.49,.032,1,0,1])),
-    geometry(engine.mesh(12,[.8,0,.96,0,1,.32,.94,.87,.86,1,.74,.98,.69,.71,.69,.22,.8,0])),
-    geometry(engine.mesh(6,[0,0,1,.57,.83,.76,0,1]))
-  ]
+  const profiles=[3,4,5,6].map(key=>geometry(engine.shape(key)))
   // Reserved foliage and rock colors distinguish recoverable materials.
   const resources={
     20:[0x422a26,0x126544,0x48ae58,0x6e4927,0x8fe04b,0x104231,0xc0e95a],
     21:[0x414152,0x60627a,0x9494a7,0x8e6549,0xff8822,0x302937,0xffcf6e]
   }
   const cache = new Map()
-  function make(kind,team=0){
+  function make(kind,team=0,paint=material){
     const id=kind+team*100
     if(!cache.has(id)){
       const data=engine.model(kind)
@@ -49,7 +43,7 @@ export function models(engine, renderer){
       cache.set(id,parts.filter(group=>group.length).map(group=>mergeGeometries(group)))
     }
     const pieces=cache.get(id).map(geo=>{
-      const piece=new T.Mesh(geo,material)
+      const piece=new T.Mesh(geo,paint)
       piece.renderOrder=2
       piece.castShadow=piece.receiveShadow=true
       return piece
@@ -74,7 +68,7 @@ export function models(engine, renderer){
     key.position.set(-2,6,4)
     const rim=new T.DirectionalLight(0x54b8ff,3.1)
     rim.position.set(1,2,-4)
-    sc.add(make(kind),key,rim,new T.HemisphereLight(0xddecff,0xd4e7ff,1.8))
+    sc.add(make(kind,0,portraitMaterial),key,rim,new T.HemisphereLight(0xddecff,0xd4e7ff,1.8))
     const target=new T.WebGLRenderTarget(240,180,{samples:4})
     target.texture.colorSpace=T.SRGBColorSpace
     renderer.setRenderTarget(target)
@@ -92,7 +86,7 @@ export function models(engine, renderer){
     }
     return canvas.toDataURL()
   }
-  return {make,portrait}
+  return {make,portrait,opacity}
 }
 
 export function position(obj,n,h,scale,angle){

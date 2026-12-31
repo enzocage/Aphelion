@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {landscape} from './landscape.js'
 import {pads as controlPoints} from './metal.js'
 
 export const R = 10
@@ -87,10 +88,10 @@ export function harvestSites(c,height){
 
 const hues=cols=>cols.split(' ').map(c=>new T.Color('#'+c))
 const palettes={
-  earth:hues('125080 106aa1 178ab1 29c0c6 80ddcb ffe3ad d3cd80 aaba66 8fa653 7c904f 62674c 696a60 bfbbb0 f1f8ff'),
-  tropic:hues('003858 045276 007c91 17adae 70ecce fff0b2 bcd969 58b364 33855b 156646 346153 465f56 b5c6bf f1f8ff'),
+  earth:hues('0d437c 075eaa 098eb9 19c4ca 77e5cf ffe7af d4db7e b1c95d 90b955 7ca052 626e5a 696d73 b3bbcb f1f8ff'),
+  tropic:hues('003858 045276 007c91 13b9b8 72f9d1 fff0b2 c1e76d 55cd6e 23a873 10796a 346153 465f56 b5c6bf f1f8ff'),
   desert:hues('27436f 355978 34778b 45b7bc 91d3be fbe3b6 f1d08c efb866 e09851 b86938 c2744f 94574a 743e36 fff0d4'),
-  lava:hues('b91b0a ed390b ff550e ff8324 ffc25b ee5716 9c3627 7b423c 573839 4e3641 473142 38273a 2a2033 513a4e')
+  lava:hues('aa120c ed260d ff5000 ff9721 ffd36a d83814 9e3729 713341 483246 382c43 312943 242036 1e1e33 60405b')
 }
 const levels=[-.52,-.30,-.18,-.075,-.021,.034,.059,.10,.16,.22,.306,.41,.53,Infinity]
 const ice=new T.Color('#d6f0ff')
@@ -126,7 +127,7 @@ export function terrainData(data,c,lunar,height,rand=randomStream(c.seed||1337))
     }else if(c.moon==='asteroid'){
       col=new T.Color(h>.16?0x96836f:0x675750)
     }else col=new T.Color(h>.15?0xacaab6:0x858397)
-    col.multiplyScalar(.89+rand()*.21)
+    col.multiplyScalar(.81+rand()*.37)
     for(let j=i;j<i+9;j+=3) col.toArray(colors,j)
   }
   return {data,colors}
@@ -136,7 +137,8 @@ export function environment(engine,lunar,c,points,pads=[]) {
   const group = new T.Group()
   const rand = randomStream(c.seed||1337)
   const height=lunar?moonHeight:engine.height
-  const {data,colors}=terrainData(engine.mesh(5),c,lunar,height,rand)
+  const shell=lunar?engine.mesh(4):engine.surface(c)
+  const {data,colors}=terrainData(shell,c,lunar,height,rand)
   const geo=geometry(data)
   geo.setAttribute('color',new T.BufferAttribute(colors,3))
   const ground=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.88}))
@@ -162,9 +164,30 @@ export function environment(engine,lunar,c,points,pads=[]) {
     }
   }
   // Batch landscape props by shape. Each instance has its own tint and scale.
-  const rock=geometry(engine.mesh(0))
-  const pine=geometry(engine.mesh(6,[0,0,.42,0,.35,.29,0,1]))
-  const shard=geometry(engine.mesh(5,[0,0,.22,0,.22,.66,0,1]))
+  const rock=geometry(engine.shape(7))
+  const pine=geometry(engine.shape(8))
+  const distantPine=geometry(engine.shape(9))
+  const shard=geometry(engine.shape(10))
+  // Tint whole faces. Undersides, lit tips and side panels stay distinct
+  // even when a crystal or conifer occupies only a few screen pixels.
+  function facets(shape,shade){
+    const {position,normal}=shape.attributes
+    const colors=new T.BufferAttribute(new Float32Array(position.count*3),3)
+    for(let i=0;i<position.count;i+=3){
+      const y=(position.getY(i)+position.getY(i+1)+position.getY(i+2))/3
+      const color=shade(y,normal.getY(i),normal.getX(i))
+      for(let j=0;j<3;j++)colors.setXYZ(i+j,...color)
+    }
+    shape.setAttribute('color',colors)
+  }
+  for(const tree of [pine,distantPine]){
+    facets(tree,(y,ny,x)=>{
+      if(ny<0)return [.23,.37,.45]
+      const k=(y>.46?1.26:y>.23?1:.64)*(1+.17*x)
+      return [k,k,k]
+    })
+  }
+  facets(shard,(y,ny,x)=>y>.66?[1.6,1.3,1.24]:x<0?[.15,.55,1.05]:[.18,1,.85])
   const instances=[[],[],[]]
   const tmp=new T.Object3D()
   function prop(kind,n,h,size,color,tilt=0) {
@@ -188,8 +211,8 @@ export function environment(engine,lunar,c,points,pads=[]) {
     if(c.seed&&points.some(p=>n.distanceToSquared(front(...p))<.007))continue
     if(h<.055||n.distanceTo(home)<.228||n.distanceTo(enemy)<.18)continue
     const stone=h>.207 || c.biome==='lava'||c.biome==='desert'||rand()<.18
-    const count=stone?6:9+rand()*22
-    const pineColor=c.temperature<22?'#196274':rand()<.52?'#185445':'#26704a'
+    const count=stone?4:5+rand()*12
+    const pineColor=c.temperature<22?'#43889d':rand()<.52?'#145846':'#307947'
     for(let j=0;j<count;j++){
       const offset=stone?.047:.065
       const d=n.clone().addScaledVector(V(rand()-.5,rand()-.5,rand()-.5),offset*2).normalize()
@@ -197,12 +220,12 @@ export function environment(engine,lunar,c,points,pads=[]) {
       const v=height(d.x,d.y,d.z)
       if(v<.047)continue
       if(stone || lunar) {
-        const s=(.035+rand()*.14)*(v>.2?1.7:1)
-        prop(0,d,v-.03,V(s,s*(.5+rand()),s*.85),v>.48?'#eeeeea':'#89867c')
+        const s=(.055+rand()*.16)*(v>.26?1.86:1)
+        const tone=c.biome==='lava'&&!lunar?'#402834':v>.45?'#e4f2ff':v>.23?'#81899c':'#928e80'
+        prop(0,d,v-.025,V(s*1.22,s*(.72+rand()),s),tone,rand()*.65-.325)
       } else if(v<.215){
-        const s=.09+rand()*.18
-        prop(1,d,v-.026,V(s*.83,s*1.14,s*.83),pineColor)
-        prop(1,d,v+s*.36,V(s*.67,s*.97,s*.67),c.temperature<22?'#bce3ec':'#38864a')
+        const s=.155+rand()*.29
+        prop(1,d,v-.026,V(s*.82,s,s*.82),c.temperature<22&&s>.34?'#b7dfe3':pineColor)
       }
     }
   }
@@ -212,21 +235,19 @@ export function environment(engine,lunar,c,points,pads=[]) {
       const d=n.clone().addScaledVector(V(rand()-.5,rand()-.5,rand()-.5),.052).normalize()
       const h=height(d.x,d.y,d.z)
       if(h<=0)continue
-      const s=.23+rand()*.26
-      prop(2,d,h-.05,V(s,s,s),i%2?'#38ffff':'#00e7f6',rand()*.65)
+      const s=.26+rand()*.3
+      prop(2,d,h-.05,V(s,s,s),i%2?'#6cffff':'#19f4ee',rand()*.72)
       prop(0,d,h-.035,V(.14,.11,.14),'#366064')
     }
   }
+  const scenery=landscape(group)
   instances.forEach((list,k)=>{
-    const mat=new T.MeshStandardMaterial({roughness:.9,emissive:k===2?0x0096b8:0})
-    const inst=new T.InstancedMesh([rock,pine,shard][k],mat,list.length)
-    list.forEach(([matrix,color],i)=>{inst.setMatrixAt(i,matrix);inst.setColorAt(i,color)})
-    inst.receiveShadow=true
-    inst.castShadow=true
-    group.add(inst)
+    const mat=new T.MeshStandardMaterial({roughness:1,vertexColors:k!==0,emissive:k===2?0x005987:0})
+    scenery.add(list,[rock,pine,shard][k],mat,k===1?distantPine:null)
   })
+  group.userData.prepare=scenery.update
   // Integrate an atmosphere along each camera ray using its closest approach.
-  const glow=new T.Mesh(new T.SphereGeometry(12,96,64),new T.ShaderMaterial({
+  const glow=new T.Mesh(new T.SphereGeometry(12,48,32),new T.ShaderMaterial({
     transparent:true,depthWrite:false,depthTest:false,blending:T.AdditiveBlending,side:T.BackSide,
     vertexShader:`varying vec3 eye; varying vec3 center;
       void main(){vec4 v=modelViewMatrix*vec4(position,1.);eye=v.xyz;center=modelViewMatrix[3].xyz;gl_Position=projectionMatrix*v;}`,

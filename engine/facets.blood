@@ -1,0 +1,100 @@
+namespace game
+
+// Bloodshot profiles run up the outside and back down the bore of open
+// shapes. Flat triangle normals keep the large planes readable from orbit.
+priv fn turned(path: [f32], sides: u64) -> bloodshot.Mesh3D {
+    let curve: Vec<bloodshot.Profile3D> = []
+    for i in 0..(path.len/2) {
+        curve.push(bloodshot.profile3d(path[i*2],path[i*2+1]))
+    }
+    bloodshot.Mesh3D.lathe(curve,sides)
+}
+
+@export("game_shape")
+pub fn shape(mut output: [f32], kind: u32) -> u32 {
+    let model = match kind {
+        // Slab, hexagonal turret, finial.
+        0u32 => turned([0.0,0.0,0.7071,0.0,0.7071,0.75,0.555,1.0,0.0,1.0],4),
+        1u32 => turned([0.0,0.0,1.0,0.0,1.0,0.72,0.84,1.0,0.0,1.0],6),
+        2u32 => turned([0.0,0.0,1.0,0.08,0.75,0.61,0.0,1.0],4),
+        // The walker's pistons, folded armour, aperture and diamond core.
+        3u32 => turned([0.0,0.0,1.0,0.0,1.0,0.82,0.78,1.0,0.0,1.0],5),
+        4u32 => turned([0.0,0.0,0.8,0.0,1.0,0.20,0.0,1.0],4),
+        5u32 => turned([0.84,0.0,1.0,0.13,1.0,0.77,0.88,1.0,0.71,1.0,0.69,0.0,0.84,0.0],6),
+        6u32 => turned([0.0,0.0,1.0,0.55,0.86,0.78,0.0,1.0],4),
+        // Two representations of the same fir. The trunk is below the turf.
+        7u32 => bloodshot.Mesh3D.octahedron(1.0),
+        8u32 => turned([0.0,0.0,0.38,0.0,0.215,0.415,0.305,0.355,0.0,1.0],5),
+        9u32 => turned([0.38,0.0,0.0,1.0],5),
+        10u32 => turned([0.0,0.0,0.18,0.0,0.23,0.67,0.0,1.0],4),
+        _ => { return 0u32 }
+    }
+    expand_mesh(mut output,model)
+}
+
+// Opposite faces must make the same split decision on a shared edge.
+// Flat plains and water keep the coarse icosphere. At shores and ridges
+// compare against the same physical height field that validates orders.
+@derive(Copy)
+priv struct Relief { pub seed: f32, pub water: f32, pub height: f32, pub scale: f32 }
+priv fn Relief.level(r: Relief, p: bloodshot.V3) -> f32 {
+    std.f32.max(0.0,terrain(p.x,p.y,p.z,r.seed,r.water,r.height,r.scale))
+}
+priv fn needs_split(a: f32, b: f32, middle: f32) -> bool {
+    let lo=std.f32.min(a,std.f32.min(b,middle))
+    let hi=std.f32.max(a,std.f32.max(b,middle))
+    (lo<0.042 && hi>=0.042) || hi-lo>0.106 || std.f32.abs(0.5*(a+b)-middle)>0.038
+}
+
+priv fn face(mut dst: [f32], i: u64, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3) -> u64 {
+    dst[i]=a.x; dst[i+1]=a.y; dst[i+2]=a.z
+    dst[i+3]=b.x; dst[i+4]=b.y; dst[i+5]=b.z
+    dst[i+6]=c.x; dst[i+7]=c.y; dst[i+8]=c.z
+    i+9
+}
+
+priv fn divide_face(mut dst: [f32], start: u64, r: Relief, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3) -> u64 {
+    let ab=a.add(b).unit()
+    let bc=b.add(c).unit()
+    let ca=c.add(a).unit()
+    let ha=r.level(a)
+    let hb=r.level(b)
+    let hc=r.level(c)
+    let u=needs_split(ha,hb,r.level(ab))
+    let v=needs_split(hb,hc,r.level(bc))
+    let w=needs_split(hc,ha,r.level(ca))
+    if !u && !v && !w { return face(mut dst,start,a,b,c) }
+    if u && v && w {
+        let i=face(mut dst,start,a,ab,ca)
+        let j=face(mut dst,i,b,bc,ab)
+        let k=face(mut dst,j,c,ca,bc)
+        return face(mut dst,k,ab,bc,ca)
+    }
+    // Rotate the winding until edge 0 is divided and edge 2 is whole.
+    let p=if u && !w { a } else if v && !u { b } else { c }
+    let q=if u && !w { b } else if v && !u { c } else { a }
+    let t=if u && !w { c } else if v && !u { a } else { b }
+    let m=p.add(q).unit()
+    let i=face(mut dst,start,p,m,t)
+    if (u && v) || (v && w) || (w && u) {
+        let n=q.add(t).unit()
+        let j=face(mut dst,i,m,q,n)
+        return face(mut dst,j,m,n,t)
+    }
+    face(mut dst,i,m,q,t)
+}
+
+@export("game_surface")
+pub fn surface(mut dst: [f32], seed: f32, water: f32, height: f32, scale: f32) -> u32 {
+    let mesh=bloodshot.Mesh3D.icosphere(1.0,4)
+    if dst.len<mesh.indices.len()*12 { return 0u32 }
+    let r=Relief { seed, water, height, scale }
+    let count=0u64
+    for i in 0..(mesh.indices.len()/3) {
+        let a=mesh.positions[mesh.indices[i*3].to_u64()]
+        let b=mesh.positions[mesh.indices[i*3+1].to_u64()]
+        let c=mesh.positions[mesh.indices[i*3+2].to_u64()]
+        count=divide_face(mut dst,count,r,a,b,c)
+    }
+    count.to_u32()
+}

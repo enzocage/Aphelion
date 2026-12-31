@@ -1,0 +1,10 @@
+body.show-orbits #world{cursor:pointer}
+body.show-orbits #mission,body.show-orbits .pin-view,body.show-orbits .pin-flight,body.show-orbits #stances{display:none}
+body.show-orbits #hud::after{content:'SONNENSYSTEM';position:absolute;left:var(--gap);top:95px;letter-spacing:3.5px;font:600 19px var(--label);color:var(--cyan);padding-left:12px;border-left:3px solid var(--cyan)}
+@media(max-width:820px),(max-height:620px){
+  body.show-orbits #hud::after{top:73px;font-size:13px;letter-spacing:1.7px}
+}
+body.show-orbits #orbits{background:#125269;border-color:var(--cyan);color:var(--cyan)}
+@media(min-width:821px) and (min-height:621px) and (max-height:680px){
+  #controls{display:grid;grid-template-columns:repeat(2,38px);top:50%}
+}

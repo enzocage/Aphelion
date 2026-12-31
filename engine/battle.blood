@@ -1,0 +1,420 @@
+namespace game
+
+priv fn ai(mut s: [f32]) {
+    let boss=index(1)
+    let custom=s[SETTINGS+16]>0.0
+    if s[SETTINGS+13]>0.0 && s[0]>=s[SETTINGS+26] {
+        s[SETTINGS+26]+=65.0
+        let p=point(s,FIRST+3)
+        for k in [265u64,267u64,265u64] {
+            let b=spawn(mut s,k,0.0,p,1.0,s[FIRST+28])
+            if b>0 { order(mut s,b,point(s,boss+3),boss) }
+        }
+    }
+    if s[boss]<=0.0 || s[boss+2]!=1.0 || kind(s,boss)!=CORE {
+        boss=0
+        for slot in 0..s[31].to_u64() {
+            let i=index(slot)
+            if s[i]>0.0 && s[i+2]==1.0 && kind(s,i)==CORE { boss=i; break }
+        }
+        if boss==0 { return }
+    }
+    if s[boss]<=0.0 { return }
+    if s[18]==0.0 || s[s[18].to_u64()]<=0.0 || s[s[18].to_u64()+2]!=1.0 {
+        let type_id=if custom { s[SETTINGS+16].to_u64() } else { 218u64 }
+        let f=spawn(mut s,type_id,1.0,front(0.395,0.337),0.0,0.0)
+        if f==0 { return }
+        s[f+20]=boss.to_f32()
+        s[18]=f.to_f32()
+    }
+    let f=s[18].to_u64()
+    if s[f+11]<1.0 && s[f+20]==0.0 { s[f+20]=boss.to_f32() }
+    if s[f]>0.0 && s[f+11]>=1.0 && s[f+22]==0.0 && s[f+24]==0.0 && s[0]>=s[20] {
+        s[20]=s[0]+1.0
+        let n=s[19].to_u64()%4
+        let k=if custom { s[SETTINGS+17+n].to_u64() } else if n==3 { 267u64 } else { 265u64 }
+        let i=spawn(mut s,k,1.0,front(0.326,0.294),0.0,0.0)
+        if i>0 { s[i+20]=f.to_f32(); s[19]+=1.0 }
+    }
+    if custom && s[f+11]>=1.0 && s[SETTINGS+27]==0.0 {
+        for j in 0..s[SETTINGS+32].to_u64() {
+            let n=SITES+4*j
+            if s[n+3]!=1.0 || point(s,n).distance(point(s,boss+3))>0.22 { continue }
+            if place(s,133,point(s,n),0.0)!=0u32 { continue }
+            let b=spawn(mut s,133,1.0,point(s,n),0.0,0.0)
+            if b>0 { s[b+20]=boss.to_f32() }
+            break
+        }
+        let b=spawn(mut s,135,1.0,front(0.535,0.428),0.0,0.0)
+        if b>0 { s[b+20]=boss.to_f32() }
+        s[SETTINGS+27]=1.0
+    }
+    if s[0]>=110.0 && s[SETTINGS+28]==0.0 {
+        let radar=spawn(mut s,381,1.0,front(0.24,0.336),0.0,0.0)
+        if radar>0 { s[radar+20]=boss.to_f32(); s[SETTINGS+28]=1.0 }
+    }
+    if s[0]<s[9] { return }
+    s[7]+=1.0
+    s[9]+=if custom { s[SETTINGS+22] } else { 55.0 }
+    let power=0.0f32
+    let danger=0.0f32
+    let target=FIRST
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+11]<1.0 || s[i+28]!=0.0 { continue }
+        if s[i+2]==0.0 && kind(s,i)==CORE { target=i }
+        if kind(s,i)==CORE { continue }
+        if s[i+2]==1.0 && s[def(s,i)+3]>0.0 { power+=s[def(s,i)+5] }
+        if hostile(s,1.0,s[i+2]) && s[extra(i)+8]>0.0 { danger+=s[def(s,i)+5] }
+    }
+    if rivals(s) {
+        target=enemy_core(s,boss)
+        if target==0 { return }
+    }
+    let reserve=s[SETTINGS+33]
+    for slot in 2..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+2]!=1.0 || s[i+11]<1.0 || s[def(s,i)+3]==0.0 || kind(s,i)==CORE { continue }
+        if reserve>0.0 || danger*s[SETTINGS+23]>power || s[target+28]!=s[i+28] {
+            order(mut s,i,point(s,f+3),0)
+            reserve-=1.0
+        } else { order(mut s,i,point(s,target+3),target) }
+    }
+}
+
+priv fn hit(mut s: [f32], i: u64, damage: f32) {
+    if s[i]<=0.0 { return }
+    s[i]=std.f32.max(0.0,s[i]-damage)
+    if s[i]>0.0 { return }
+    let k=kind(s,i)
+    if s[def(s,i)+3]==0.0 { s[NAV+1]=0.0 }
+    if s[def(s,i)+7]!=4.0 || k==357 { s[i+27]=s[def(s,i)+1]*0.5*s[i+11] }
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if s[j+12]==i.to_f32() { s[j+12]=0.0; s[j+9]=0.0 }
+        if s[j+38]==i.to_f32() { s[j+38]=0.0 }
+        if s[j+20]==i.to_f32() { s[j+20]=0.0 }
+        if s[j+21]==i.to_f32() { s[j+21]=0.0 }
+    }
+    if k==297 && s[i+11]>=1.0 { s[extra(i)+15]=1.0 }
+    if k==139 {
+        for slot in 0..s[31].to_u64() {
+            let b=index(slot)
+            if s[b]<=0.0 || s[b+28]!=s[i+28] || s[def(s,b)+7]==4.0 { continue }
+            if point(s,b+3).distance(point(s,i+3))*radius(s,s[i+28])<=250.0 { hit(mut s,b,4000.0) }
+        }
+    }
+    if k==CORE {
+        for slot in 0..s[31].to_u64() {
+            let j=index(slot)
+            if s[j]<=0.0 || s[j+28]!=s[i+28] || !hostile(s,s[j+2],s[i+2]) { continue }
+            let dist=point(s,j+3).distance(point(s,i+3))*radius(s,s[j+28])
+            if dist<130.0 {
+                let damage=3000.0*std.f32.min(1.0,(130.0-dist)/100.0)
+                rival_bounty(mut s,j,s[i+2],damage)
+                hit(mut s,j,damage)
+            }
+        }
+    }
+}
+
+priv fn move_unit(mut s: [f32], i: u64, dt: f32, goal: bloodshot.V3, advance: bool) {
+    let p=point(s,i+3)
+    let step=bloodshot.v3(0.0,0.0,0.0)
+    let d=def(s,i)
+    let profile=motion(kind(s,i),s[d+7],s[i+28])
+    let contact=kind(s,i)==266 || kind(s,i)==290
+    let speed=if s[i+39]>0.0 { s[i+39] } else { attribute(s,i,3) }
+    if advance {
+        // The last few metres of a contact attack are inside the clearance
+        // area reserved for buildings by the route planner.
+        let ram=contact && s[i+12]>0.0 && p.distance(goal)<0.14
+        let target=if ram { goal } else { steer(mut s,i,goal,profile) }
+        write(mut s,i+29,target)
+        let tangent=p.cross(target).cross(p)
+        if goal.distance(p)<0.008 {
+            if s[i+17]==4.0 {
+                // Rotate the destination 45 degrees around the area's axis.
+                let axis=point(s,i+35)
+                let side=axis.cross(goal)
+                let tangent=side.cross(axis)
+                let dest=goal.sub(tangent).add(tangent.add(side).mul(0.70710678)).unit()
+                write(mut s,i+6,dest)
+                s[path(i)+6]=0.0
+            } else if s[i+17]==2.0 && goal.distance(point(s,i+35))>0.015 {
+                write(mut s,i+6,point(s,i+35))
+                write(mut s,i+35,goal)
+                s[path(i)+6]=0.0
+            } else {
+                s[i+9]=0.0
+                s[i+17]=0.0
+            }
+        } else {
+            step=tangent.unit().mul(std.f32.min(target.distance(p),speed*dt/radius(s,s[i+28])))
+            s[i+19]=std.f32.atan2(step.x,-step.y)
+        }
+    }
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if j==i || s[j]<=0.0 || s[j+28]!=s[i+28] || s[j+11]<1.0 { continue }
+        if kind(s,j)==364 { continue }
+        let layer=s[def(s,j)+7]
+        if contact && hostile(s,s[j+2],s[i+2]) { continue }
+        if layer!=s[d+7] && (layer!=0.0 || s[d+7]!=1.0) { continue }
+        let diff=p.sub(point(s,j+3))
+        let r=(s[i+16]+s[j+16])*0.089
+        let len=diff.length()
+        if len>=r { continue }
+        if len<0.00001 { diff=bloodshot.v3(std.f32.sin(s[i+18]),std.f32.cos(s[i+18]),0.0) }
+        step=step.add(diff.unit().mul((r-len)*dt*5.0))
+    }
+    let next=p.add(step).unit()
+    if !permits(s,profile,next) {
+        // A shove at the coast must not move a ship onto land or a tank into water.
+        if !advance { return }
+        let v=point(s,i+29)
+        let forward=p.cross(v).cross(p).unit()
+        next=p.add(forward.mul(std.f32.min(v.distance(p),speed*dt/radius(s,s[i+28])))).unit()
+        if !permits(s,profile,next) {
+            s[path(i)+6]=0.0
+            return
+        }
+    }
+    write(mut s,i+3,next)
+}
+
+// Surface, air, naval, orbit, submerged, mine, seabed and transfer tracks.
+// Visibility is computed for each observer army independently.
+priv fn contact_layer(s: [f32], i: u64) -> f32 {
+    let k=kind(s,i)
+    if s[i+32]>0.0 && s[def(s,i)+7]==4.0 { return 8.0 }
+    if k==364 { return 6.0 }
+    if k==324 || k==328 { return 5.0 }
+    if s[i+28]==0.0 && (k==CORE || k==265 || k==272) && elevation(s,s[i+3],s[i+4],s[i+5])< -0.035 { return 7.0 }
+    s[def(s,i)+7]
+}
+
+priv fn observe(s:[f32], j:u64, dist:f32, layer:f32, powered:bool) -> f32 {
+    let k=kind(s,j)
+    let d=def(s,j)
+    let direct=s[d+6]
+    let radar=if powered && s[extra(j)+2]==0.0 { s[d+13] } else { 0.0f32 }
+    if layer==6.0 {
+        if (k==285 || k==271 || k==276 || k==325) && dist<=direct { return 2.0 }
+        return 0.0
+    }
+    if layer==8.0 { return if k==382 && radar>0.0 { 1.0 } else { 0.0 } }
+    if layer==4.0 {
+        if k==339 { direct=600.0 }
+        if s[d+7]!=4.0 && k!=373 && k!=275 { direct=0.0 }
+        if k!=382 && s[d+7]!=4.0 { radar=0.0 }
+    } else if layer==5.0 || layer==7.0 {
+        if s[d+7]!=3.0 && k!=CORE && k!=272 && s[extra(j)+11]!=7.0 { return 0.0 }
+        radar=if k==330 && s[extra(j)+2]==0.0 { 350.0 } else { 0.0 }
+    } else {
+        if k==382 { radar=0.0 }
+        if k==330 && s[extra(j)+2]==0.0 { radar=350.0 }
+        if k==339 { direct=200.0 }
+        if k==340 || k==345 || k==225 { direct=0.0 }
+    }
+    if direct>dist { return 2.0 }
+    if radar>dist { return 1.0 }
+    0.0
+}
+
+priv fn sight(mut s: [f32]) {
+    let count=s[31].to_u64()
+    for slot in 0..count {
+        let i=index(slot)
+        s[extra(i)+11]=contact_layer(s,i)
+    }
+    if rivals(s) { rival_sight(mut s); return }
+    for slot in 0..count {
+        let i=index(slot)
+        let x=extra(i)
+        let layer=s[x+11]
+        let ally=s[i+2]==0.0
+        let strength=0.0f32
+        if s[16]==2.0 {
+            strength=2.0
+        } else if s[i]>0.0 || s[i+27]>0.0 || s[x+7]>0.0 {
+            let r=radius(s,s[i+28])
+            let powered=if ally { s[38]>=0.9 } else { s[6]>=0.9 }
+            let p=point(s,i+3)
+            let jammed=false
+            for other in 0..count {
+                let j=index(other)
+                if s[j]<=0.0 || s[j+11]<1.0 || s[j+32]>0.0 || s[j+2]>1.0 || (s[j+28]!=s[i+28] && layer!=8.0) { continue }
+                if s[i+2]>1.0 && s[j+2]>0.0 { continue }
+                if s[j+2]==s[i+2] {
+                    let k=kind(s,j)
+                    if (k==291 || k==383) && s[extra(j)+2]==0.0 && p.distance(point(s,j+3))*r<170.0 { jammed=true }
+                    continue
+                }
+                let dist=p.distance(point(s,j+3))*r
+                strength=std.f32.max(strength,observe(s,j,dist,layer,powered))
+                if strength==2.0 { break }
+            }
+            if jammed && strength==1.0 && layer!=8.0 { strength=0.0 }
+        }
+        s[i+26]=if ally { 2.0 } else { strength }
+        s[x+8]=if ally { strength } else { 2.0 }
+        if s[i+26]==2.0 {
+            s[x+7]=if !ally && s[i]>0.0 && s[def(s,i)+3]==0.0 && layer!=6.0 { 1.0 } else { 0.0 }
+        }
+    }
+}
+
+priv fn visible_enemy(s:[f32],i:u64,j:u64) -> bool {
+    if s[j]<=0.0 || !hostile(s,s[j+2],s[i+2]) || s[j+28]!=s[i+28] || s[j+32]>0.0 { return false }
+    if s[i+2]==3.0 { return s[THIRD_SIGHT+(j-FIRST)/ROW]>0.0 }
+    if s[i+2]==0.0 { return s[j+26]>0.0 }
+    s[extra(j)+8]>0.0
+}
+
+priv fn can_fire(k: u64, own: f32, enemy: f32) -> bool {
+    if k==373 || k==340 || k==345 { return enemy==4.0 }
+    if enemy==4.0 { return k==343 || k==348 || k==357 || k==275 || k==376 }
+    if k==269 || k==287 || k==292 || k==369 || k==370 || k==306 || k==310 || k==305 { return enemy==2.0 }
+    if enemy==2.0 { return k==CORE || k==323 || k==330 || k==275 || k==311 || k==348 }
+    if k==324 || k==371 || k==372 { return enemy==3.0 || enemy==5.0 || enemy==7.0 }
+    if enemy==5.0 || enemy==7.0 {
+        if k==CORE || k==272 || k==323 || k==328 || k==267 || k==294 || k==374 || k==377 || k==308 || k==314 { return true }
+        return enemy==7.0 && (k==366 || k==367 || k==368)
+    }
+    if own==7.0 && k==CORE { return enemy==3.0 }
+    true
+}
+
+priv fn weapon_reach(s:[f32], k:u64, layer:f32) -> f32 {
+    if k==CORE && layer==2.0 { return 150.0 }
+    if (k==CORE || k==272) && (layer==3.0 || layer==5.0 || layer==7.0) { return 160.0 }
+    if k==323 && layer==2.0 { return 120.0 }
+    if k==323 && (layer==5.0 || layer==7.0) { return 150.0 }
+    if k==343 && layer!=4.0 { return 80.0 }
+    if k==375 { return 340.0 }
+    if k==332 { return 250.0 }
+    s[spec(k)+4]
+}
+
+// Priority ties break by proximity and then stable entity order.
+priv fn rank_target(s:[f32], k:u64, j:u64) -> f32 {
+    let enemy=kind(s,j)
+    if k==346 {
+        if enemy==CORE { return 0.0 }
+        if enemy==373 { return 1.0 }
+        if enemy==380 || enemy==379 { return 2.0 }
+        if s[def(s,j)+10]>0.0 || s[def(s,j)+11]>0.0 { return 3.0 }
+    }
+    if k==274 && s[def(s,j)+3]==0.0 { return 0.0 }
+    if enemy==365 { return 7.0 }
+    4.0
+}
+
+priv fn fight(mut s: [f32], i: u64, dt: f32) {
+    if s[i+2]==2.0 { return }
+    let k=kind(s,i)
+    let d=spec(k)
+    let x=extra(i)
+    let p=point(s,i+3)
+    let r=radius(s,s[i+28])
+    let victim=0u64
+    let focus=s[i+12].to_u64()
+    let dest=point(s,i+6)
+    if focus>0 && visible_enemy(s,i,focus) {
+        dest=point(s,focus+3)
+        write(mut s,i+6,dest)
+    }
+    let closest=99.0f32
+    let chase=(s[x+1]==1.0 || ((k==308 || k==314) && s[x+14]>s[0])) && s[i+9]==0.0 && s[i+21]==0.0 && s[i+22]==0.0
+    let pursuing=false
+    let closest_chase=99.0f32
+    if (s[d+5]>0.0 || k==375 || k==332) && k!=315 && s[x+3]==0.0 && s[x+2]==0.0 && (s[x]!=2.0 || focus>0) {
+        for slot in 0..s[31].to_u64() {
+            let j=index(slot)
+            if !visible_enemy(s,i,j) { continue }
+            if j!=focus && (s[x]==2.0 || (s[x]==1.0 && (s[x+9]<s[0] || s[x+10]!=s[j+18]))) { continue }
+            let layer=s[extra(j)+11]
+            if !can_fire(k,s[x+11],layer) { continue }
+            let distance=p.distance(point(s,j+3))
+            let reach=weapon_reach(s,k,layer)/r
+            if k==266 || k==290 || k==295 { reach+=s[j+16]*0.089 }
+            if distance>reach {
+                if chase && distance<closest_chase && distance*r<s[d+6]*1.4 {
+                    closest_chase=distance
+                    dest=point(s,j+3)
+                    pursuing=true
+                }
+                continue
+            }
+            if j==focus { victim=j; break }
+            let score=rank_target(s,k,j)*3.0+distance
+            if score<closest { closest=score; victim=j }
+        }
+    }
+    let flying=false
+    if s[x+1]!=2.0 && victim>0 && (k==309 || k==311 || k==308 || k==314) {
+        let q=point(s,victim+3)
+        let toward=p.cross(q).cross(p).unit()
+        if toward.length()<0.5 { toward=p.cross(bloodshot.v3(1.0,0.0,0.0)).unit() }
+        if k==309 || k==311 {
+            // Fly a circle at 70 percent range, correcting drift continuously.
+            let error=(q.distance(p)*r/s[d+4]-0.7)*3.0
+            let course=p.cross(toward).add(toward.mul(error)).unit()
+            dest=p.add(course.mul(0.10)).unit()
+            flying=true
+        } else if s[x+14]<=s[0] {
+            // Bomber runs continue past the victim, even after the bomb drops.
+            let through=q.add(toward.mul(65.0/r)).unit()
+            write(mut s,i+29,through)
+            s[x+14]=s[0]+65.0/attribute(s,i,3)
+        }
+    }
+    if (k==308 || k==314) && s[x+14]>s[0] && s[x+1]!=2.0 {
+        dest=point(s,i+29)
+        // Do not complete or reverse the actual queued order at a temporary
+        // fly-by waypoint. The next tick will reacquire any surviving target.
+        if p.distance(dest)>0.009 { flying=true } else { s[x+14]=0.0 }
+    }
+    if s[d+3]>0.0 {
+        let working=(s[i+17]==2.0 || s[i+17]==4.0) && s[i+22]>0.0
+        let go=!working && ((pursuing && victim==0) || (s[i+9]>0.0 && (victim==0 || (focus>0 && victim!=focus) || (s[i+2]==0.0 && focus==0 && s[i+17]==0.0))))
+        if s[x+1]==2.0 && focus>0 { go=false }
+        move_unit(mut s,i,dt,dest,go || flying)
+    }
+    s[i+10]-=dt
+    if k==304 && s[i+38]>0.0 && s[x+2]==0.0 && s[i+10]<=0.0 {
+        let cargo=s[i+38].to_u64()
+        if kind(s,cargo)==269 && s[cargo]>0.0 && s[extra(cargo)]==0.0 && s[extra(cargo)+2]==0.0 {
+            for n in 0..s[31].to_u64() {
+                let j=index(n)
+                if visible_enemy(s,i,j) && s[extra(j)+11]==2.0 && p.distance(point(s,j+3))*r<75.0 {
+                    let _=launch_round(mut s,i,j,3.0,attribute(s,cargo,5)*0.5,point(s,j+3))
+                    s[i+10]=0.5
+                    break
+                }
+            }
+        }
+    }
+    if k==315 && s[x+2]==0.0 { protect(mut s,i,dt) }
+    if victim==0 { return }
+    if (k==CORE || k==323 || k==330 || k==348 || k==355) && s[x]==0.0 { auxiliary(mut s,i,victim) }
+    let aim=point(s,victim+3).sub(p)
+    let angle=std.f32.atan2(aim.x,-aim.y)
+    if k>=366 && k<=368 {
+        // Servo travel and target acquisition run in parallel. A lock is
+        // specific to the target serial, even if its slot gets recycled.
+        let delta=angle-s[i+19]
+        let diff=std.f32.atan2(std.f32.sin(delta),std.f32.cos(delta))
+        let slew=dt*if k==366 { 3.1415927f32 } else { 1.5707964f32 }
+        s[i+19]+=std.f32.clamp(diff,-slew,slew)
+        if s[x+13]!=s[victim+18] {
+            s[x+13]=s[victim+18]
+            s[x+14]=s[0]+if k==366 { 0.39f32 } else { 1.59f32 }
+        }
+        if std.f32.abs(diff)>slew || s[0]<s[x+14] { return }
+    }
+    s[i+19]=angle
+    if s[i+10]>0.0001 { return }
+    fire(mut s,i,victim)
+}

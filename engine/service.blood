@@ -1,0 +1,87 @@
+namespace game
+
+// Saved per worker: order, unit-vector center, chord radius, last blocked slot.
+// Reuse the direct repair/reclaim and capture jobs for costs and completion.
+priv fn service_row(i:u64) -> u64 { SERVICE+(i-FIRST)/ROW*6 }
+
+priv fn service_stop(mut s:[f32], i:u64) {
+    let a=service_row(i)
+    if s[a]==0.0 { return }
+    for n in a..a+6 { s[n]=0.0 }
+    s[i+21]=0.0
+    s[extra(i)+3]=0.0
+    s[extra(i)+5]=0.0
+    s[i+9]=0.0
+}
+
+priv fn service_order(mut s:[f32], i:u64, mode:u64, p:bloodshot.V3, r:f32) -> u32 {
+    if !valid(s,i) { return 1u32 }
+    if r==0.0 { service_stop(mut s,i); return 0u32 }
+    if !(r>0.0 && r<=2.001 && p.length()>0.99) || s[i]<=0.0 || s[i+11]<1.0 || s[i+32]>0.0 { return 1u32 }
+    if mode==23 {
+        if capture_rate(kind(s,i))==0.0 { return 4u32 }
+    } else if (mode!=6 && mode!=7) || s[def(s,i)+8]<=0.0 || s[def(s,i)+3]<=0.0 { return 4u32 }
+    let a=service_row(i)
+    s[a]=mode.to_f32()
+    write(mut s,a+1,p)
+    s[a+4]=r
+    s[a+5]=0.0
+    s[i+9]=0.0
+    s[i+12]=0.0
+    s[i+17]=0.0
+    s[i+21]=0.0
+    s[i+39]=0.0
+    s[extra(i)+3]=0.0
+    s[extra(i)+5]=0.0
+    0u32
+}
+
+priv fn service_eligible(s:[f32], i:u64, j:u64, a:u64) -> bool {
+    if i==j || s[j+28]!=s[i+28] || s[j+32]>0.0 || s[a+5]==j.to_f32() { return false }
+    if point(s,j+3).distance_sq(point(s,a+1))>s[a+4]*s[a+4] { return false }
+    if s[a]==6.0 {
+        if s[j+2]!=s[i+2] || s[j]<=0.0 { return false }
+        if s[j+11]>=1.0 { return s[j]<s[j+15] }
+        // Never skip the head of another factory's production queue.
+        let producer=s[j+20].to_u64()
+        if producer>0 && s[def(s,producer)+12]>0.0 { return s[producer+22]==j.to_f32() }
+        return true
+    }
+    if s[j+2]!=s[i+2] && s[16]!=2.0 {
+        let sighting=if s[i+2]==0.0 { s[j+26] } else { s[extra(j)+8] }
+        if sighting<2.0 { return false }
+    }
+    if s[a]==7.0 { return (s[j]<=0.0 && s[j+27]>0.0) || (kind(s,j)>=390 && s[j]>0.0) }
+    s[j]>0.0 && !allied(s,s[j+2],s[i+2]) && kind(s,j)<390 && kind(s,j)!=CORE && s[j+11]>=1.0
+}
+
+priv fn service_units(mut s:[f32]) {
+    let count=s[31].to_u64()
+    for slot in 0..count {
+        let i=index(slot)
+        let a=service_row(i)
+        if s[a]==0.0 { continue }
+        if s[i]<=0.0 || s[i+32]>0.0 || s[i+2]==2.0 { service_stop(mut s,i); continue }
+        if s[extra(i)+2]>0.0 { continue }
+        let job=if s[a]==23.0 { extra(i)+3 } else { i+21 }
+        let current=s[job].to_u64()
+        if current>0 {
+            if s[i+17]==3.0 {
+                s[a+5]=current.to_f32()
+                s[i+17]=0.0
+            } else if service_eligible(s,i,current,a) { continue }
+        }
+        let origin=point(s,i+3)
+        let best=5.0f32
+        let target=0u64
+        for other in 0..count {
+            let j=index(other)
+            if !service_eligible(s,i,j,a) { continue }
+            let distance=origin.distance_sq(point(s,j+3))
+            if distance<best { best=distance; target=j }
+        }
+        if target==0 { service_stop(mut s,i); continue }
+        s[job]=target.to_f32()
+        if s[a]==23.0 { s[extra(i)+5]=s[target+18] }
+    }
+}

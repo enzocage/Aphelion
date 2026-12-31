@@ -1,0 +1,259 @@
+namespace game
+
+// Topology and derived routes stay after the saveable entity pool. Indices
+// into the graph start at 1. Zero is reserved for an empty pentagon edge.
+priv const SERVICE: u64 = SITES+2048
+priv const NAV: u64 = SERVICE+LIMIT*6
+priv const NODES: u64 = 10242
+priv const GRAPH: u64 = NAV+16
+priv const STRIDE: u64 = 12
+priv const FLOW: u64 = GRAPH+(NODES+1)*STRIDE
+priv const QUEUE: u64 = FLOW+NODES+1
+priv const PATHS: u64 = QUEUE+NODES+1
+priv const PATH_SIZE: u64 = 200
+priv const THIRD_SIGHT: u64 = PATHS+LIMIT*PATH_SIZE
+priv const END: u64 = THIRD_SIGHT+LIMIT
+priv fn node(j: u64) -> u64 { GRAPH+j*STRIDE }
+priv fn path(i: u64) -> u64 { PATHS+((i-FIRST)/ROW)*PATH_SIZE }
+
+priv fn connect(mut s: [f32], a: u64, b: u64) {
+    let edge=node(a)+4
+    for j in edge..edge+6 {
+        if s[j]!=0.0 { continue }
+        // A negative link is fine for amphibious traffic but crosses a coast.
+        let p=point(s,node(a))
+        let q=point(s,node(b))
+        let sea=s[node(a)+3]<0.0
+        let crosses=sea!=(s[node(b)+3]<0.0) || std.f32.abs(s[node(a)+3])<0.008 || std.f32.abs(s[node(b)+3])<0.008
+        if !crosses {
+            for part in 1..16 {
+                let t=part.to_f32()/16.0
+                let v=p.lerp(q,t).unit()
+                let height=elevation(s,v.x,v.y,v.z)
+                if (height<0.0)!=sea || std.f32.abs(height)<0.008 { crosses=true; break }
+            }
+        }
+        s[j]=if crosses { -b.to_f32() } else { b.to_f32() }
+        break
+    }
+}
+
+priv fn init_nav(mut s: [f32]) {
+    if s[NAV]!=0.0 { return }
+    let g=bloodshot.Mesh3D.icosphere(1.0,5u32)
+    for j in 0..g.positions.len() {
+        let v=g.positions[j]
+        let n=node(j+1)
+        write(mut s,n,v)
+        s[n+3]=elevation(s,v.x,v.y,v.z)
+    }
+    // Each face contributes three oriented edges. The adjacent face supplies
+    // the opposite direction, including across both poles and the map seam.
+    for j in 0..g.indices.len()/3 {
+        let a=g.indices[j*3].to_u64()+1
+        let b=g.indices[j*3+1].to_u64()+1
+        let c=g.indices[j*3+2].to_u64()+1
+        connect(mut s,a,b)
+        connect(mut s,b,c)
+        connect(mut s,c,a)
+    }
+    s[NAV]=1.0
+}
+
+priv fn motion(k: u64, layer: f32, planet: f32) -> u64 {
+    if layer==2.0 || layer==4.0 { return 0 }
+    if planet==0.0 {
+        if (k>=284 && k<=297 && k!=289) || k==355 { return 2 }
+        if layer==3.0 && k!=321 && k!=327 { return 3 }
+    }
+    1
+}
+
+priv fn permits(s: [f32], profile: u64, p: bloodshot.V3) -> bool {
+    if profile<2 { return true }
+    (elevation(s,p.x,p.y,p.z)<0.0)==(profile==3)
+}
+
+priv fn is_wall(s: [f32], j: u64) -> bool {
+    s[j]>0.0 && s[j+11]>=1.0 && s[def(s,j)+3]==0.0 &&
+        s[def(s,j)+7]!=4.0 && kind(s,j)!=364
+}
+
+// Rebuild obstacle masks only after completed construction or demolition.
+priv fn obstacles(mut s: [f32]) {
+    if s[NAV+1]!=0.0 { return }
+    for j in 1..NODES+1 {
+        s[node(j)+10]=0.0
+        s[node(j)+11]=0.0
+    }
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if !is_wall(s,j) { continue }
+        let world=s[j+28].to_u64()
+        let center=point(s,j+3)
+        let r=s[j+16]*0.089+0.031
+        for n in 1..NODES+1 {
+            if point(s,node(n)).distance_sq(center)<r*r { s[node(n)+10+world]=1.0 }
+        }
+    }
+    s[NAV+1]=1.0
+    s[NAV+2]+=1.0
+    s[NAV+3]=0.0
+}
+
+priv fn closest_node(s: [f32], p: bloodshot.V3, profile: u64, planet: u64, reached: bool) -> u64 {
+    let best=0u64
+    let dist=5.0f32
+    for n in 1..NODES+1 {
+        let a=node(n)
+        if s[a+10+planet]>0.0 || (reached && s[FLOW+n]==0.0) { continue }
+        if profile>=2 && ((s[a+3]<0.0)!=(profile==3) || std.f32.abs(s[a+3])<0.008) { continue }
+        let d=p.distance_sq(point(s,a))
+        if d<dist { best=n; dist=d }
+    }
+    best
+}
+
+// One reverse breadth-first field serves every unit headed to this cell.
+priv fn flood(mut s: [f32], end: u64, profile: u64, planet: u64) {
+    if s[NAV+3]==end.to_f32() && s[NAV+4]==profile.to_f32() && s[NAV+5]==planet.to_f32() { return }
+    s[NAV+3]=end.to_f32()
+    s[NAV+4]=profile.to_f32()
+    s[NAV+5]=planet.to_f32()
+    for j in FLOW..FLOW+NODES+1 { s[j]=0.0 }
+    s[FLOW+end]=end.to_f32()
+    s[QUEUE]=end.to_f32()
+    let head=0u64
+    let tail=1u64
+    while head<tail {
+        let n=s[QUEUE+head].to_u64()
+        head+=1
+        let edge=node(n)+4
+        for j in edge..edge+6 {
+            let code=s[j]
+            if code==0.0 || (profile>=2 && code<0.0) { continue }
+            let next=std.f32.abs(code).to_u64()
+            if s[FLOW+next]!=0.0 || s[node(next)+10+planet]!=0.0 { continue }
+            s[FLOW+next]=n.to_f32()
+            s[QUEUE+tail]=next.to_f32()
+            tail+=1
+        }
+    }
+}
+
+priv fn clear_arc(s: [f32], a: bloodshot.V3, b: bloodshot.V3, profile: u64, planet: u64) -> bool {
+    let len=a.distance(b)
+    if len>1.82 { return false }
+    if profile==0 { return true }
+    let count=(len/0.0015).to_u64()+1
+    if profile>=2 {
+        for j in 1..count+1 {
+            if !permits(s,profile,a.lerp(b,j.to_f32()/count.to_f32()).unit()) { return false }
+        }
+    }
+    let normal=a.cross(b).unit()
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i+28]!=planet.to_f32() || !is_wall(s,i) { continue }
+        let center=point(s,i+3)
+        let r=s[i+16]*0.089+0.024
+        let da=center.distance(a)
+        let db=center.distance(b)
+        if da<r && db>=da { continue }
+        if db<r { return false }
+        if da>len+r { continue }
+        let nearest=normal.cross(center).cross(normal).unit()
+        if nearest.distance(center)<r && nearest.distance(a)<=len && nearest.distance(b)<=len { return false }
+    }
+    true
+}
+
+priv fn plan(mut s: [f32], i: u64, goal: bloodshot.V3, profile: u64) {
+    let route=path(i)
+    let planet=s[i+28].to_u64()
+    let p=point(s,i+3)
+    write(mut s,route,goal)
+    s[route+3]=s[NAV+2]
+    s[route+4]=0.0
+    s[route+5]=0.0
+    s[route+6]=s[i+18]
+    s[route+7]=s[i+28]
+    if clear_arc(s,p,goal,profile,planet) { return }
+    // Bound expensive flood fills per tick. Excess requests wait in slot
+    // order and leave their serial invalid so the next tick retries them.
+    if s[NAV+6]>=96.0 {
+        s[route+6]=0.0
+        return
+    }
+    s[NAV+6]+=1.0
+    let end=closest_node(s,goal,profile,planet,false)
+    if end==0 || point(s,node(end)).distance(goal)>0.21 { s[route+5]=-1.0; return }
+    flood(mut s,end,profile,planet)
+    let n=closest_node(s,p,profile,planet,true)
+    if n==0 || point(s,node(n)).distance(p)>0.1 { s[route+5]=-1.0; return }
+    let used=0u64
+    while used<PATH_SIZE-8 {
+        s[route+8+used]=n.to_f32()
+        used+=1
+        if n==end { break }
+        n=s[FLOW+n].to_u64()
+    }
+    s[route+5]=used.to_f32()
+}
+
+// Skip intermediate vertices whenever the entire shorter arc is traversable.
+priv fn steer(mut s: [f32], i: u64, goal: bloodshot.V3, profile: u64) -> bloodshot.V3 {
+    let route=path(i)
+    let p=point(s,i+3)
+    obstacles(mut s)
+    if s[route+6]!=s[i+18] || s[route+3]!=s[NAV+2] || s[route+7]!=s[i+28] ||
+        point(s,route).distance(goal)>0.025 {
+        plan(mut s,i,goal,profile)
+        if s[route+6]==0.0 { return p }
+    }
+    if s[route+5]<0.0 { s[i+9]=0.0; s[i+12]=0.0; s[i+17]=3.0; return p }
+    let used=s[route+5].to_u64()
+    if used==0 { return goal }
+    let planet=s[i+28].to_u64()
+    let cursor=s[route+4].to_u64()
+    let next=point(s,node(s[route+8+cursor].to_u64()))
+    if cursor>0 && next.distance(p)>0.012 { return next }
+    if clear_arc(s,p,goal,profile,planet) {
+        s[route+5]=0.0
+        return goal
+    }
+    if cursor+1==used && next.distance(p)<0.012 {
+        s[i+17]=3.0
+        s[i+12]=0.0
+        s[i+9]=0.0
+        return p
+    }
+    let j=cursor+1
+    while j<used {
+        let q=point(s,node(s[route+8+j].to_u64()))
+        if !clear_arc(s,p,q,profile,planet) { break }
+        next=q
+        s[route+4]=j.to_f32()
+        j+=1
+    }
+    if next.distance(p)<0.0001 && cursor+1<used {
+        s[route+4]=(cursor+1).to_f32()
+        next=point(s,node(s[route+9+cursor].to_u64()))
+    }
+    next
+}
+
+// Copy the remaining navigation vertices into the idle BFS queue for the HUD.
+// A caller consumes the slice synchronously before the next simulation tick.
+priv fn route_preview(mut s: [f32], i: u64) -> u32 {
+    if !valid(s,i) || s[i+9]==0.0 { return 0u32 }
+    let route=path(i)
+    if s[route+6]!=s[i+18] || s[route+5]<=0.0 || s[route+7]!=s[i+28] { return 0u32 }
+    let cursor=s[route+4].to_u64()
+    let count=s[route+5].to_u64()
+    for j in cursor..count {
+        write(mut s,QUEUE+1+(j-cursor)*3,point(s,node(s[route+8+j].to_u64())))
+    }
+    s[QUEUE]=(count-cursor).to_f32()
+    QUEUE.to_u32()
+}

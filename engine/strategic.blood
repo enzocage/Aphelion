@@ -1,0 +1,149 @@
+namespace game
+
+// Silos store metal as ammunition, independently of construction power.
+// The target is a direction on the current planet, never a tracking lock.
+priv fn blast(mut s: [f32], center: bloodshot.V3, planet: f32, team:f32) {
+    s[26]+=1.0
+    s[23]=planet
+    write(mut s,27,center)
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+28]!=planet { continue }
+        let dist=point(s,i+3).distance(center)*radius(s,planet)
+        if dist>=150.0 { continue }
+        let factor=if kind(s,i)==CORE || s[def(s,i)+7]==4.0 { 0.33f32 } else { 1.0f32 }
+        let damage=33000.0*factor*std.f32.min(1.0,(150.0-dist)/25.0)
+        rival_bounty(mut s,i,team,damage)
+        hit(mut s,i,damage)
+    }
+}
+priv fn intercept(mut s: [f32], silo: u64) -> bool {
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || kind(s,i)!=379 || s[i+33]<5000.0 || !hostile(s,s[i+2],s[silo+2]) || s[i+28]!=s[silo+28] { continue }
+        if point(s,i+3).distance(point(s,silo+35))*radius(s,s[i+28])>300.0 { continue }
+        s[i+33]-=5000.0
+        return true
+    }
+    false
+}
+
+priv fn raze(mut s: [f32], planet: f32) {
+    s[21+planet.to_u64()]=1.0
+    s[NAV+1]=0.0
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i+28]!=planet { continue }
+        s[i]=0.0
+        s[i+27]=0.0
+    }
+}
+
+priv fn strategic(mut s: [f32], dt: f32) {
+    s[15]=0.0
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+11]<1.0 || s[i+2]==2.0 { continue }
+        let k=kind(s,i)
+        let a=account(s[i+2])
+        if s[i+32]>100.0 {
+            if s[i+38]==0.0 { s[i]=0.0 }
+            continue
+        }
+        if s[i+32]>0.0 && s[i+33]==1.0 && s[i+32]<1.1 && s[def(s,i)+7]==1.0 {
+            s[i+33]=0.0
+            for other in 0..s[31].to_u64() {
+                let j=index(other)
+                if s[j]>0.0 && hostile(s,s[i+2],s[j+2]) && kind(s,j)==373 && s[j+11]>=1.0 && s[j+28]==s[i+28] && point(s,i+3).distance(point(s,j+3))*radius(s,s[i+28])<180.0 {
+                    hit(mut s,i,s[i])
+                    break
+                }
+            }
+        }
+        if (k==385 || k==386) && s[i+34]>0.0 && !enough(s,i) { s[i+34]=0.0 }
+        if s[extra(i)+2]>0.0 { continue }
+        if k==379 || k==380 {
+            let cap=if k==379 { 15000.0f32 } else { 30000.0f32 }
+            let rate=if k==379 { 60.0f32 } else { 90.0f32 }
+            let paid=std.f32.min(s[a+1],std.f32.min(cap-s[i+33],rate*dt))
+            s[i+33]+=paid
+            s[a+1]-=paid
+            if dt>0.0 { s[a+10]+=paid/dt }
+        }
+        if k==358 && s[i+34]==0.0 { s[i+34]=67.0 }
+        if s[i+34]>0.0 {
+            s[15]=i.to_f32()
+            s[i+34]=std.f32.max(0.0,s[i+34]-dt)
+            if s[i+34]==0.0 {
+                if k==358 { raze(mut s,s[i+28]) }
+                if k==386 { raze(mut s,0.0) }
+                if k==385 { raze(mut s,0.0); raze(mut s,1.0) }
+                if k==380 && !intercept(mut s,i) { blast(mut s,point(s,i+35),s[i+28],s[i+2]) }
+            }
+        }
+        let entry=s[i+38].to_u64()
+        if entry==0 || s[entry]<=0.0 { continue }
+        if (k==384 || k==357) && (kind(s,entry)==384 || kind(s,entry)==357) {
+            if s[entry+38]!=i.to_f32() { s[i+38]=0.0 }
+            continue
+        }
+        if k==338 || k==304 {
+            s[entry+28]=s[i+28]
+            write(mut s,entry+3,point(s,i+3))
+            s[entry+32]=1.0
+            continue
+        }
+        let exit=s[entry+38].to_u64()
+        if exit==0 || s[exit]<=0.0 || s[a+6]<1.0 || s[extra(exit)+2]>0.0 || s[extra(entry)+2]>0.0 || (s[exit+28]==1.0 && s[SETTINGS+6]==2.0) { continue }
+        if point(s,i+3).distance(point(s,entry+3))<0.105 {
+            write(mut s,i+3,point(s,exit+3))
+            s[i+28]=s[exit+28]
+            s[i+38]=0.0
+            s[i+9]=0.0
+        }
+    }
+}
+
+priv fn launch(mut s: [f32], i: u64, world: u64, p: bloodshot.V3) -> u32 {
+    if world>1 || s[21+world]>0.0 || (world==1 && s[SETTINGS+6]==2.0) { return 11u32 }
+    if kind(s,i)==375 {
+        if s[1]<50.0 || s[i+28]!=world.to_f32() || point(s,i+3).distance(p)*radius(s,s[i+28])>340.0 { return 1u32 }
+        if spawn(mut s,265,0.0,p,1.0,s[i+28])==0 { return 8u32 }
+        s[1]-=50.0
+        return 0u32
+    }
+    let sent=0u64
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if s[j]<=0.0 || s[j+32]<=100.0 || s[j+38]!=i.to_f32() { continue }
+        let angle=sent.to_f32()*2.4
+        let r=0.035*std.f32.sqrt(sent.to_f32())
+        let q=p.add(bloodshot.v3(r*std.f32.cos(angle),r*std.f32.sin(angle),0.0)).unit()
+        s[j+38]=0.0
+        s[j+28]=world.to_f32()
+        s[j+32]=5.0
+        s[j+33]=1.0
+        write(mut s,j+3,q)
+        sent+=1
+    }
+    s[i+33]=0.0
+    if sent>0 { 0u32 } else { 12u32 }
+}
+
+priv fn mines(mut s: [f32]) {
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+11]<1.0 || s[i+2]==2.0 || s[extra(i)+2]>0.0 { continue }
+        let k=kind(s,i)
+        if k==364 {
+            for other in 0..s[31].to_u64() {
+                let b=index(other)
+                if s[b]<=0.0 || !hostile(s,s[b+2],s[i+2]) || s[b+28]!=s[i+28] || s[def(s,b)+7]!=1.0 || s[b+32]>0.0 { continue }
+                if point(s,b+3).distance(point(s,i+3))*radius(s,s[i+28])>5.0+s[b+16]*35.0 { continue }
+                burst(mut s,point(s,i+3),s[i+28],s[i+2],s[i+18],b,500.0,22.0,false)
+                s[i]=0.0
+                break
+            }
+        }
+    }
+}

@@ -1,0 +1,207 @@
+namespace game
+
+// In offline battles, team 3 owns the third account. Team 2 is always neutral.
+// Players on a team share contacts, never balances or command authority.
+priv const RIVAL: u64 = SETTINGS+40
+priv fn rivals(s:[f32]) -> bool { s[16]<2.0 && (s[SETTINGS+34]==1.0 || s[SETTINGS+34]==2.0) }
+priv fn allied(s:[f32],a:f32,b:f32) -> bool {
+    a==b || (s[16]<2.0 && s[SETTINGS+34]==2.0 && ((a==0.0 && b==3.0) || (a==3.0 && b==0.0)))
+}
+priv fn hostile(s:[f32],a:f32,b:f32) -> bool {
+    a!=2.0 && b!=2.0 && !allied(s,a,b)
+}
+priv fn account(team:f32) -> u64 {
+    if team==3.0 { return RIVAL }
+    if team==1.0 { 32u64 } else { 0u64 }
+}
+
+priv fn start_rival(mut s:[f32]) {
+    let a=point(s,FIRST+3)
+    let b=point(s,index(1)+3)
+    let preferred=front(0.39,-0.27)
+    let best=99.0f32
+    let pos=preferred
+    // Pick a dry, level location with room for a factory on this seed.
+    for n in 1..NODES+1 {
+        let p=point(s,node(n))
+        let h=s[node(n)+3]
+        if h<0.06 || h>0.22 { continue }
+        let d=std.f32.min(a.distance(p),b.distance(p))
+        let penalty=std.f32.max(0.0,0.68-d)*4.0
+        let score=preferred.distance(p)+penalty
+        if score>=best { continue }
+        let q=rival_pad(p)
+        if place(s,218,q,0.0)!=0u32 { continue }
+        pos=p
+        best=score
+    }
+    let boss=spawn(mut s,CORE,3.0,pos,1.0,0.0)
+    s[RIVAL+15]=1.0
+    s[RIVAL+16]=boss.to_f32()
+    s[RIVAL+18]=95.0
+}
+
+priv fn rival_pad(p:bloodshot.V3) -> bloodshot.V3 {
+    p.add(p.cross(bloodshot.v3(0.0,1.0,0.0)).unit().mul(0.122)).unit()
+}
+
+// Each computer army chooses its own closest opposing command post.
+priv fn enemy_core(s:[f32],i:u64) -> u64 {
+    let target=0u64
+    let best=5.0f32
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if s[j]<=0.0 || kind(s,j)!=CORE || !hostile(s,s[i+2],s[j+2]) || s[j+28]!=s[i+28] { continue }
+        let dist=point(s,j+3).distance_sq(point(s,i+3))
+        if dist<best { best=dist; target=j }
+    }
+    target
+}
+
+priv fn rival_ai(mut s:[f32]) {
+    let boss=s[RIVAL+16].to_u64()
+    if boss==0 || s[boss]<=0.0 || s[boss+2]!=3.0 || kind(s,boss)!=CORE { return }
+    let f=s[RIVAL+17].to_u64()
+    if f==0 || s[f]<=0.0 || s[f+2]!=3.0 || kind(s,f)!=218 {
+        f=spawn(mut s,218,3.0,rival_pad(point(s,boss+3)),0.0,0.0)
+        if f==0 { return }
+        s[f+20]=boss.to_f32()
+        s[RIVAL+17]=f.to_f32()
+    }
+    if s[f+11]>=1.0 && s[f+22]==0.0 && s[f+24]==0.0 {
+        let k=if s[RIVAL+19].to_u64()%3==2 { 267u64 } else { 265u64 }
+        let p=point(s,f+3)
+        let q=p.add(p.cross(bloodshot.v3(1.0,0.0,0.0)).unit().mul(0.095)).unit()
+        let i=spawn(mut s,k,3.0,q,0.0,0.0)
+        if i>0 {
+            s[i+20]=f.to_f32()
+            s[RIVAL+19]+=1.0
+        }
+    }
+    if s[f+11]>=1.0 && s[RIVAL+20]==0.0 {
+        let p=point(s,f+3)
+        let q=p.sub(p.cross(bloodshot.v3(1.0,0.0,0.0)).unit().mul(0.105)).unit()
+        let i=spawn(mut s,381,3.0,q,0.0,0.0)
+        if i>0 {
+            s[i+20]=boss.to_f32()
+            s[RIVAL+20]=i.to_f32()
+        }
+    }
+    if s[0]<s[RIVAL+18] { return }
+    s[RIVAL+18]+=53.0
+    let target=enemy_core(s,boss)
+    if target==0 { return }
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+2]!=3.0 || s[i+11]<1.0 || s[def(s,i)+3]<=0.0 || kind(s,i)==CORE { continue }
+        order(mut s,i,point(s,target+3),target)
+    }
+}
+
+priv fn remove_army(mut s:[f32],team:f32) {
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+2]!=team { continue }
+        s[i]=0.0
+        if s[def(s,i)+7]!=4.0 { s[i+27]=s[def(s,i)+1]*0.5*s[i+11] }
+    }
+    for n in 0..SHOTS {
+        let q=BULLETS+n*16
+        if s[q+1]==team && s[q]==6.0 { s[q]=0.0 }
+    }
+    s[NAV+1]=0.0
+}
+
+// Losing a commander eliminates its independent army only after its last
+// commander dies. In sudden death, remove all members of that coalition.
+priv fn check_army(mut s:[f32],team:f32,count_at:u64) -> bool {
+    let alive=0u64
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]>0.0 && s[i+2]==team && kind(s,i)==CORE { alive+=1 }
+    }
+    if alive<s[count_at].to_u64() {
+        if s[SETTINGS+11]>0.0 {
+            alive=0
+            if team==3.0 && allied(s,3.0,0.0) { remove_army(mut s,0.0) }
+            if team==0.0 && allied(s,3.0,0.0) { remove_army(mut s,3.0) }
+        }
+        if alive==0 { remove_army(mut s,team) }
+    }
+    s[count_at]=alive.to_f32()
+    alive>0
+}
+
+priv fn rival_outcome(mut s:[f32]) {
+    let player=check_army(mut s,0.0,SETTINGS+24)
+    let enemy=check_army(mut s,1.0,SETTINGS+25)
+    let third=check_army(mut s,3.0,RIVAL+15)
+    if allied(s,0.0,3.0) {
+        if s[SETTINGS+11]>0.0 && (!player || !third) {
+            s[SETTINGS+24]=0.0
+            player=false
+            third=false
+        }
+        if enemy && (player || third) { return }
+        s[8]=if enemy { -1.0 } else if player || third { 1.0 } else { 2.0 }
+        return
+    }
+    if (player && enemy) || (player && third) || (enemy && third) { return }
+    s[8]=if player { 1.0 } else if third || enemy { -1.0 } else { 2.0 }
+}
+
+// A third observer needs its own detection channel. The field is rebuilt
+// before any weapon selection, so it need not be serialized.
+priv fn rival_sight(mut s:[f32]) {
+    let count=s[31].to_u64()
+    for slot in 0..count {
+        let i=index(slot)
+        let owner=s[i+2]
+        let layer=s[extra(i)+11]
+        let human=if allied(s,owner,0.0) { 2.0f32 } else { 0.0f32 }
+        let enemy=if owner==1.0 { 2.0f32 } else { 0.0f32 }
+        let third=if allied(s,owner,3.0) { 2.0f32 } else { 0.0f32 }
+        let jammed=false
+        let r=radius(s,s[i+28])
+        let p=point(s,i+3)
+        if s[i]>0.0 || s[i+27]>0.0 || s[extra(i)+7]>0.0 {
+            for other in 0..count {
+                let j=index(other)
+                let team=s[j+2]
+                if team==2.0 || s[j]<=0.0 || s[j+11]<1.0 || s[j+32]>0.0 || (s[j+28]!=s[i+28] && layer!=8.0) { continue }
+                if allied(s,team,owner) {
+                    let k=kind(s,j)
+                    if (k==291 || k==383) && s[extra(j)+2]==0.0 && p.distance(point(s,j+3))*r<170.0 { jammed=true }
+                    continue
+                }
+                let value=observe(s,j,p.distance(point(s,j+3))*r,layer,s[account(team)+6]>=0.9)
+                if allied(s,team,0.0) { human=std.f32.max(human,value) }
+                if team==1.0 { enemy=std.f32.max(enemy,value) }
+                if allied(s,team,3.0) { third=std.f32.max(third,value) }
+                if human==2.0 && enemy==2.0 && third==2.0 { break }
+            }
+        }
+        if jammed && layer!=8.0 {
+            if human==1.0 { human=0.0 }
+            if enemy==1.0 { enemy=0.0 }
+            if third==1.0 { third=0.0 }
+        }
+        // An eliminated local player can watch the remaining duel.
+        if s[SETTINGS+24]==0.0 && s[SETTINGS+34]==1.0 { human=2.0 }
+        s[i+26]=human
+        s[extra(i)+8]=enemy
+        s[THIRD_SIGHT+slot]=third
+        if human==2.0 {
+            s[extra(i)+7]=if !allied(s,owner,0.0) && s[i]>0.0 && s[def(s,i)+3]==0.0 && layer!=6.0 { 1.0 } else { 0.0 }
+        }
+    }
+}
+
+// In a free-for-all the recipient is the army that dealt the lethal hit.
+// The original two-side prize is still handled in outcome().
+priv fn rival_bounty(mut s:[f32],victim:u64,team:f32,damage:f32) {
+    if damage<s[victim] || kind(s,victim)!=CORE || !rivals(s) || s[SETTINGS+12]==0.0 { return }
+    if !hostile(s,s[victim+2],team) { return }
+    let factor=if team==3.0 { SETTINGS+35 } else { SETTINGS+9+team.to_u64() }
+    s[factor]=economy_factor(s,team)*1.25
+}

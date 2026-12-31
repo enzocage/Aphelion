@@ -1,0 +1,7 @@
+Package {
+    name: "aphelion"
+    src: "."
+    entry: "game.root"
+    caps: []
+    ffi: .Some { value: Ffi { symbols: ["game_*"] } }
+}

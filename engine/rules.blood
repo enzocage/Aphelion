@@ -1,0 +1,120 @@
+namespace game
+
+// Evaluate both armies once, after all impacts for this tick.
+priv fn outcome(mut s: [f32]) {
+    if rivals(s) { rival_outcome(mut s); return }
+    if s[16]==2.0 && s[21]==0.0 && s[22]==0.0 { return }
+    let standing=0u64
+    for side in 0..2 {
+        let alive=0u64
+        for slot in 0..s[31].to_u64() {
+            let i=index(slot)
+            if s[i]>0.0 && kind(s,i)==CORE && s[i+2]==side.to_f32() { alive+=1 }
+        }
+        let prior=s[SETTINGS+24+side].to_u64()
+        if alive<prior {
+            if s[SETTINGS+11]!=0.0 { alive=0 }
+            if s[SETTINGS+12]!=0.0 {
+                let other=(1u64-side).to_f32()
+                s[SETTINGS+9+other.to_u64()]=economy_factor(s,other)*1.25
+            }
+        }
+        s[SETTINGS+24+side]=alive.to_f32()
+        if alive>0 { standing+=side+1 }
+    }
+    if standing==3 { return }
+    s[8]=if standing==0 { 2.0 } else if standing==1 { 1.0 } else { -1.0 }
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+2]+1.0==standing.to_f32() { continue }
+        s[i]=0.0
+        if s[def(s,i)+7]!=4.0 { s[i+27]=s[def(s,i)+1]*0.5*s[i+11] }
+    }
+}
+
+priv fn capture_rate(k: u64) -> f32 {
+    if k==CORE || k==276 { return 250.0 }
+    if k==278 { return 500.0 }
+    if k==325 { return 150.0 }
+    if k==271 { return 75.0 }
+    0.0
+}
+priv fn arm(k: u64) -> f32 {
+    if k==342 { return 30.0 }
+    if k==271 { return 60.0 }
+    if k==276 { return 75.0 }
+    if k==325 { return 65.0 }
+    45.0
+}
+
+// Capture costs energy, but never consumes the army's metal allowance.
+priv fn claim(mut s: [f32], dt: f32) {
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 { continue }
+        let x=extra(i)
+        let j=s[x+3].to_u64()
+        if j==0 { continue }
+        if s[j]<=0.0 || s[j+18]!=s[x+5] || allied(s,s[i+2],s[j+2]) || s[j+28]!=s[i+28] {
+            s[x+3]=0.0
+            s[i+9]=0.0
+            continue
+        }
+        let target=point(s,j+3)
+        if target.distance(point(s,i+3))*radius(s,s[i+28])>arm(kind(s,i)) {
+            order(mut s,i,target,0)
+            continue
+        }
+        s[i+9]=0.0
+        if s[x+2]>0.0 { continue }
+        let ledger=account(s[i+2])
+        let amount=dt*capture_rate(kind(s,i))*s[ledger+6]
+        if amount<=0.0 { continue }
+        let y=extra(j)
+        s[y+4]=std.f32.abs(s[y+4])+amount
+        s[i+22]=j.to_f32()
+        if s[y+4]<s[j] { s[y+4]= -s[y+4]; continue }
+        s[j+2]=s[i+2]
+        s[SERVICE+(j-FIRST)/ROW*6]=0.0
+        s[j+9]=0.0
+        s[j+12]=0.0
+        s[j+17]=0.0
+        s[j+21]=0.0
+        s[j+38]=0.0
+        s[x+3]=0.0
+        for n in y..y+16 { s[n]=0.0 }
+        for r in 0..s[31].to_u64() {
+            let b=index(r)
+            if s[b+20]==j.to_f32() { s[b+20]=0.0 }
+            if s[b+12]==j.to_f32() { s[b+12]=0.0; s[b+9]=0.0 }
+            if s[b+21]==j.to_f32() { s[b+21]=0.0 }
+            if s[b+38]==j.to_f32() { s[b+38]=0.0 }
+        }
+    }
+    for slot in 0..s[31].to_u64() {
+        let n=extra(index(slot))+4
+        if s[n]<0.0 { s[n]= -s[n] }
+        else { s[n]=std.f32.max(0.0,s[n]-dt*100.0) }
+    }
+}
+priv fn ready_count(s: [f32], i: u64) -> f32 {
+    let count=0.0f32
+    for slot in 0..s[31].to_u64() {
+        let b=index(slot)
+        if s[b]>0.0 && s[b+11]>=1.0 && s[b+28]==s[i+28] && s[b+2]==s[i+2] && kind(s,b)==kind(s,i) && s[extra(b)+2]==0.0 { count+=1.0 }
+    }
+    count
+}
+priv fn enough(s: [f32], i: u64) -> bool {
+    if s[i+28]!=1.0 { return false }
+    if kind(s,i)==386 { return s[SETTINGS+6]==1.0 && ready_count(s,i)>=5.0 }
+    let required=if s[SETTINGS+4]==0.0 { 1.0f32 } else { s[SETTINGS+7] }
+    required>0.0 && ready_count(s,i)>=required
+}
+priv fn pad_ok(s: [f32], p: bloodshot.V3, what: f32) -> bool {
+    for j in 0..s[SETTINGS+32].to_u64() {
+        let n=SITES+4*j
+        if s[n+3]==what && point(s,n).distance(p)<0.008 { return true }
+    }
+    false
+}

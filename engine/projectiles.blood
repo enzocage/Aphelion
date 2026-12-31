@@ -1,0 +1,377 @@
+namespace game
+
+// 16 words per shot, serialized alongside units. Slot references always
+// include the entity serial so a recycled slot cannot redirect an old shot.
+// [type, army, world, point3, aim3, time left, duration, shooter kind,
+// damage, target slot, target serial, shooter serial]. Negative = impact.
+priv const SHOTS: u64 = 2048
+priv fn ammo(k:u64, layer:f32) -> f32 {
+    if k==375 { return 6.0 }
+    if k==332 { return 7.0 }
+    if k==308 || k==314 { return 5.0 }
+    if k==324 || k==371 || k==372 || ((k==CORE || k==272 || k==323 || k==328) && (layer==3.0 || layer==5.0 || layer==7.0)) { return 4.0 }
+    if k==267 || k==294 || k==374 || k==377 || k==331 || k==355 { return 2.0 }
+    if k==275 || k==268 || k==273 || k==290 || k==305 || k==346 || k==356 || k==366 || k==367 || k==368 || k==373 || k==345 { return 0.0 }
+    if k==274 || k==313 || k==328 || k==330 || k==376 || layer==2.0 || layer==4.0 { return 3.0 }
+    1.0
+}
+
+priv fn cadence(k:u64, shot:f32) -> f32 {
+    if k==CORE && shot==4.0 { return 1.0 }
+    if k==265 { return 1.1111111 }
+    if k==275 || k==354 || k==374 { return 5.0 }
+    if k==345 { return 7.4626865 }
+    if k==377 { return 15.015015 }
+    if k==376 || k==375 || k==332 { return 4.0 }
+    if k==266 || k==297 || k==356 || k==346 || k==294 || k==274 || k==293 { return 1.0 }
+    0.5
+}
+
+priv fn shot_power(k:u64)->f32 {
+    if k==268 { return 300.0 }
+    if k==356 { return 10000.0 }
+    if k==346 { return 12000.0 }
+    if k==374 { return 1000.0 }
+    if k==377 { return 37500.0 }
+    0.0
+}
+
+priv fn burst_radius(k:u64) -> f32 {
+    if k==292 { return 80.0 }
+    if k==370 || k==314 || k==374 { return 20.0 }
+    if k==268 || k==355 || k==294 || k==308 { return 15.0 }
+    if k==267 { return 9.0 }
+    if k==377 || k==356 { return 32.0 }
+    0.0
+}
+
+priv fn wound(mut s:[f32], j:u64, damage:f32, serial:f32) {
+    if s[j]<=0.0 || damage<=0.0 { return }
+    if damage>=s[j] && kind(s,j)==CORE && rivals(s) && s[SETTINGS+12]>0.0 {
+        for slot in 0..s[31].to_u64() {
+            let i=index(slot)
+            if s[i+18]==serial {
+                rival_bounty(mut s,j,s[i+2],damage)
+                break
+            }
+        }
+    }
+    s[extra(j)+9]=s[0]+8.0
+    s[extra(j)+10]=serial
+    hit(mut s,j,damage)
+}
+
+// Ground and air bursts cannot hit each other's layer. The primary target
+// takes the greater direct value once. Linear falloff starts at half radius.
+priv fn burst(mut s:[f32], center:bloodshot.V3, world:f32, army:f32, serial:f32, direct:u64, damage:f32, reach:f32, air:bool) {
+    if direct>0 { wound(mut s,direct,damage,serial) }
+    if reach<=0.0 { return }
+    let r=radius(s,world)
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if j==direct || s[j]<=0.0 || !hostile(s,s[j+2],army) || s[j+28]!=world || s[j+32]>0.0 { continue }
+        let layer=s[def(s,j)+7]
+        if layer==4.0 || (layer==2.0)!=air { continue }
+        let dist=point(s,j+3).distance(center)*r
+        if dist<reach { wound(mut s,j,damage*std.f32.min(1.0,2.0*(1.0-dist/reach)),serial) }
+    }
+}
+
+priv fn launch_round(mut s:[f32], i:u64, j:u64, shot:f32, damage:f32, target:bloodshot.V3) -> bool {
+    let aim=target
+    let a=point(s,i+3)
+    let dist=a.distance(aim)*radius(s,s[i+28])
+    let speed=if shot==2.0 || shot==6.0 { 125.0f32 } else if shot==4.0 || shot==7.0 { 92.0f32 } else { 190.0f32 }
+    let duration=if shot==5.0 { 0.4f32 } else { std.f32.max(0.2,dist/speed) }
+    // Estimate a crossing shot from the target's current steering tangent.
+    // Once fired, unguided ammunition never corrects its aim.
+    if j>0 && s[j+9]>0.0 && (shot==1.0 || shot==2.0) {
+        let v=point(s,j+29)
+        let tangent=aim.cross(v).cross(aim).unit()
+        let speed=if s[j+39]>0.0 { s[j+39] } else { attribute(s,j,3) }
+        let lead=std.f32.min(v.distance(aim),duration*speed/radius(s,s[i+28]))
+        aim=aim.add(tangent.mul(lead)).unit()
+    }
+    for n in 0..SHOTS {
+        let q=BULLETS+n*16
+        if s[q]!=0.0 { continue }
+        s[q]=shot
+        s[q+1]=s[i+2]
+        s[q+2]=s[i+28]
+        let muzzle=a
+        if kind(s,i)==355 && shot==2.0 {
+            muzzle=a.add(a.cross(aim).unit().mul(((n%4).to_f32()-1.5)*0.022)).unit()
+        } else if kind(s,i)==265 {
+            muzzle=a.add(a.cross(aim).unit().mul(((n%2).to_f32()-0.5)*0.015)).unit()
+        }
+        write(mut s,q+3,muzzle)
+        write(mut s,q+6,aim)
+        s[q+9]=if shot== -9.0 { 0.6 } else { duration }
+        s[q+10]=duration
+        s[q+11]=s[i+1]
+        s[q+12]=damage
+        s[q+13]=j.to_f32()
+        s[q+14]=if j>0 { s[j+18] } else { 0.0 }
+        s[q+15]=s[i+18]
+        return true
+    }
+    false
+}
+
+// A manual commander pulse uses energy and its own cooldown.
+priv fn pulse(mut s:[f32],i:u64,p:bloodshot.V3)->u32 {
+    let bank=account(s[i+2])+2
+    if kind(s,i)!=CORE || s[extra(i)+2]!=0.0 || s[extra(i)+12]>s[0] || s[bank]<6000.0 || p.length()<0.99 { return 1u32 }
+    if p.distance(point(s,i+3))*radius(s,s[i+28])>145.0 { return 1u32 }
+    if !launch_round(mut s,i,0,8.0,1200.0,p) { return 1u32 }
+    s[bank]-=6000.0
+    s[extra(i)+12]=s[0]+8.0
+    0u32
+}
+
+// Independently tracking batteries. The three broadside mounts each cover
+// one sector of the tangent plane and can engage different targets.
+priv fn auxiliary(mut s:[f32],i:u64,main:u64) {
+    let x=extra(i)
+    let k=kind(s,i)
+    let p=point(s,i+3)
+    let r=radius(s,s[i+28])
+    let main_layer=s[extra(main)+11]
+    let sectors=0u64
+    let range=if k==355 { 130.0f32 } else if k==323 { 120.0f32 } else { 150.0f32 }
+    if k==355 && s[x+14]>s[0] { return }
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if !visible_enemy(s,i,j) { continue }
+        let layer=s[extra(j)+11]
+        let q=point(s,j+3)
+        let dist=p.distance(q)*r
+        if k==355 {
+            if dist>range || layer==2.0 || layer==4.0 || layer==5.0 || layer==7.0 { continue }
+            let delta=q.sub(p)
+            let angle=std.f32.atan2(delta.x,-delta.y)-s[i+19]
+            let sector=if std.f32.cos(angle)>0.5 { 1u64 } else if std.f32.sin(angle)<0.0 { 2u64 } else { 4u64 }
+            if (sectors & sector)!=0 { continue }
+            let _=launch_round(mut s,i,j,1.0,65.0,q)
+            sectors+=sector
+            s[x+14]=s[0]+0.49
+            if sectors==7 { return }
+        } else if layer==2.0 && main_layer!=2.0 && dist<range && s[x+13]<=s[0] {
+            let damage=if k==CORE { 200.0f32 } else { 56.0f32 }
+            let _=launch_round(mut s,i,j,3.0,damage,q)
+            s[x+13]=s[0]+0.49
+        } else if (k==CORE || k==323) && layer==5.0 && main_layer!=5.0 && dist<150.0 && s[x+14]<=s[0] {
+            let _=launch_round(mut s,i,j,4.0,250.0,q)
+            s[x+14]=s[0]+0.99
+        }
+    }
+}
+
+// Surface beams can be screened by a wall. Orbital and artillery shots
+// arrive from above instead. Do not select walls which lie behind a target.
+priv fn screened(s:[f32],i:u64,j:u64) -> u64 {
+    let a=point(s,i+3)
+    let v=point(s,j+3).sub(a)
+    let denom=std.f32.max(0.0000001,dot3(v,v))
+    let first=1.0f32
+    let blocker=j
+    for slot in 0..s[31].to_u64() {
+        let wall=index(slot)
+        if wall==j || s[wall]<=0.0 || kind(s,wall)!=365 || s[wall+28]!=s[i+28] || s[wall+11]<1.0 { continue }
+        let diff=point(s,wall+3).sub(a)
+        let t=dot3(diff,v)/denom
+        if t<=0.0 || t>=first || diff.distance_sq(v.mul(t))>0.0012 { continue }
+        first=t
+        blocker=wall
+    }
+    blocker
+}
+
+priv fn fire(mut s:[f32], i:u64, j:u64) {
+    let x=extra(i)
+    let k=kind(s,i)
+    let layer=s[extra(j)+11]
+    let shot=ammo(k,layer)
+    let period=cadence(k,shot)
+    let bank=account(s[i+2])
+    let power=shot_power(k)
+    if s[bank+2]<power || (k==375 && s[bank+1]<50.0) { return }
+    if layer==2.0 && (k==CORE || k==323 || k==330 || k==348) && s[x+13]>s[0] { return }
+    let damage=attribute(s,i,5)*period
+    if k==CORE && layer==2.0 { damage=200.0 }
+    if k==355 { damage*=0.72 }
+    if k==CORE && shot==4.0 { damage=250.0 }
+    if k==311 && layer==2.0 { damage*=0.5 }
+    if k==332 { damage=110.0 }
+    let aim=point(s,j+3)
+    let struck=j
+    if k==297 {
+        hit(mut s,i,s[i])
+        return
+    } else if k==266 || k==354 {
+        let reach=if k==354 { 140.0f32 } else { 15.0f32 }
+        // The impact is radial. Its visual event is recorded as a spent
+        // shot so that the ring also plays back in saved battles.
+        let _=launch_round(mut s,i,j,-9.0,reach,point(s,i+3))
+        burst(mut s,point(s,i+3),s[i+28],s[i+2],s[i+18],j,damage,reach,false)
+        if k==266 { hit(mut s,i,s[i]) }
+    } else if shot==0.0 {
+        if (k==275 || (k>=366 && k<=368)) && layer!=2.0 && layer!=4.0 {
+            struck=screened(s,i,j)
+            if !hostile(s,s[struck+2],s[i+2]) { return }
+        }
+        burst(mut s,point(s,struck+3),s[i+28],s[i+2],s[i+18],struck,damage,burst_radius(k),layer==2.0)
+        if k==305 {
+            let arcs=0u64
+            for slot in 0..s[31].to_u64() {
+                let t=index(slot)
+                if t==j || !visible_enemy(s,i,t) || s[def(s,t)+7]!=2.0 { continue }
+                if point(s,t+3).distance(aim)*radius(s,s[i+28])>40.0 { continue }
+                wound(mut s,t,damage,s[i+18])
+                arcs+=1
+                if arcs==2 { break }
+            }
+        }
+    } else {
+        let rounds=if k==265 { 2u64 } else if k==355 { 4u64 } else { 1u64 }
+        for n in 0..rounds {
+            if !launch_round(mut s,i,j,shot,damage/rounds.to_f32(),aim) {
+                if n==0 { return }
+                break
+            }
+        }
+    }
+    if layer==2.0 && (k==CORE || k==323 || k==330 || k==348) { s[x+13]=s[0]+0.49 }
+    s[bank+2]-=power
+    if k==375 { s[bank+1]-=50.0 }
+    s[i+10]=if s[i+10]<= -0.0999 { period } else { s[i+10]+period }
+    if k==308 {
+        s[x+13]+=1.0
+        if s[x+13]>=5.0 { s[x+13]=0.0; s[i+10]=4.0 }
+    }
+    s[i+13]+=1.0
+    s[i+14]=struck.to_f32()
+    s[x+6]=shot
+}
+
+// Guardians sustain the most damaged neighbour in range and intercept one
+// hostile guided missile per half second, including shots aimed elsewhere.
+priv fn protect(mut s:[f32],i:u64,dt:f32) {
+    let p=point(s,i+3)
+    let range=160.0/radius(s,s[i+28])
+    let heal=0u64
+    let ratio=1.0f32
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if j==i || s[j]<=0.0 || !allied(s,s[j+2],s[i+2]) || s[j+28]!=s[i+28] || s[j+11]<1.0 || s[j+32]>0.0 { continue }
+        if s[def(s,j)+7]==4.0 || p.distance(point(s,j+3))>range { continue }
+        if s[j]<ratio*s[j+15] { heal=j; ratio=s[j]/s[j+15] }
+    }
+    if heal>0 { s[heal]=std.f32.min(s[heal+15],s[heal]+dt*60.0) }
+    if s[i+10]>0.0 || s[extra(i)]==2.0 { return }
+    for n in 0..SHOTS {
+        let q=BULLETS+n*16
+        if s[q]!=3.0 || !hostile(s,s[q+1],s[i+2]) || s[q+2]!=s[i+28] { continue }
+        if p.distance(point(s,q+3))>range { continue }
+        s[q]=-3.0
+        s[q+9]=0.3
+        s[i+10]=0.5
+        return
+    }
+}
+
+priv fn dot3(a:bloodshot.V3,b:bloodshot.V3) -> f32 {
+    a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+// Swept segment test prevents a fast round from jumping over a wall or bot.
+priv fn collision(s:[f32], q:u64, a:bloodshot.V3, b:bloodshot.V3) -> u64 {
+    let v=b.sub(a)
+    let len=std.f32.max(0.0000001,dot3(v,v))
+    let first=2.0f32
+    let victim=0u64
+    for slot in 0..s[31].to_u64() {
+        let j=index(slot)
+        if s[j]<=0.0 || s[j+2]==2.0 || s[j+28]!=s[q+2] || s[j+32]>0.0 || s[j+18]==s[q+15] { continue }
+        if allied(s,s[j+2],s[q+1]) && kind(s,j)!=365 { continue }
+        let layer=s[extra(j)+11]
+        if layer==2.0 || layer==4.0 || layer==5.0 || layer==7.0 { continue }
+        let point_j=point(s,j+3)
+        let t=std.f32.clamp(dot3(point_j.sub(a),v)/len,0.0,1.0)
+        if t>=first { continue }
+        let reach=s[j+16]*0.072+0.004
+        if a.lerp(b,t).distance_sq(point_j)<reach*reach {
+            first=t
+            victim=j
+        }
+    }
+    victim
+}
+
+priv fn tick_projectiles(mut s:[f32],dt:f32) {
+    for n in 0..SHOTS {
+        let q=BULLETS+n*16
+        let shot=s[q]
+        if shot==0.0 { continue }
+        if shot<0.0 {
+            s[q+9]-=dt
+            if s[q+9]<=0.0 { s[q]=0.0 }
+            continue
+        }
+        let world=s[q+2]
+        if s[21+world.to_u64()]>0.0 { s[q]=0.0; continue }
+        let r=radius(s,world)
+        let a=point(s,q+3)
+        let aim=point(s,q+6)
+        let j=s[q+13].to_u64()
+        if j>0 && (s[j+18]!=s[q+14] || s[j]<=0.0 || s[j+28]!=world || s[j+32]>0.0 || !hostile(s,s[j+2],s[q+1])) { j=0 }
+        if (shot==3.0 || shot==4.0 || shot==7.0) && j>0 {
+            // Bounded guidance slew; abrupt turns can defeat a lock.
+            let goal=point(s,j+3)
+            let t=std.f32.min(1.0,dt*100.0/(0.0001+r*aim.distance(goal)))
+            aim=aim.lerp(goal,t).unit()
+            write(mut s,q+6,aim)
+        }
+        let end=aim
+        if s[q+9]>dt { end=a.lerp(aim,dt/s[q+9]).unit() }
+        s[q+9]-=dt
+        let victim=0u64
+        if shot==4.0 {
+            for part in 1..7 {
+                let p=a.lerp(end,part.to_f32()/6.0).unit()
+                if world!=0.0 || elevation(s,p.x,p.y,p.z)>=0.0 { s[q]=0.0; break }
+            }
+            if s[q]==0.0 { continue }
+        } else if shot==1.0 {
+            victim=collision(s,q,a,end)
+            if victim==0 && world==0.0 && s[spec(s[q+11].to_u64())+7]<2.0 {
+                // A ridge above the travel segment stops a low, flat round.
+                let a_height=std.f32.max(0.0,elevation(s,a.x,a.y,a.z))
+                let goal_height=std.f32.max(0.0,elevation(s,aim.x,aim.y,aim.z))
+                let ceiling=std.f32.max(a_height,goal_height)+0.12
+                if elevation(s,end.x,end.y,end.z)>ceiling { s[q]=-shot; s[q+9]=0.2; write(mut s,q+3,end); continue }
+            }
+        }
+        write(mut s,q+3,end)
+        if victim==0 && s[q+9]>0.00001 { continue }
+        if j>0 && victim==0 && point(s,j+3).distance(end)<s[j+16]*0.072+0.005 { victim=j }
+        let k=s[q+11].to_u64()
+        if shot==6.0 {
+            let _=spawn(mut s,265,s[q+1],end,1.0,world)
+        } else if victim==0 || hostile(s,s[victim+2],s[q+1]) {
+            let range=if shot==8.0 { 38.0f32 } else if k==CORE && shot==3.0 { 1.5f32 } else { burst_radius(k) }
+            let air=k==292 || k==370 || (victim>0 && s[def(s,victim)+7]==2.0)
+            burst(mut s,end,world,s[q+1],s[q+15],victim,s[q+12],range,air)
+        }
+        s[q]=-shot
+        s[q+9]=0.2
+    }
+    // A mobile bomb also detonates when shot or manually dismantled.
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[extra(i)+15]>0.0 {
+            s[extra(i)+15]=0.0
+            blast(mut s,point(s,i+3),s[i+28],s[i+2])
+        }
+    }
+}

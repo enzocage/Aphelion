@@ -1,0 +1,157 @@
+namespace game
+
+// Only work within arm's reach. The current patrol destination is retained.
+priv fn patrol_job(s: [f32], b: u64) -> u64 {
+    let pick=0u64
+    let best=9.0f32
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if i==b || s[i+28]!=s[b+28] || s[i+32]>0.0 { continue }
+        let dist=point(s,b+3).distance(point(s,i+3))
+        if dist>arm(kind(s,b))/radius(s,s[b+28])+s[i+16]*0.07 { continue }
+        let score=dist
+        if s[i+27]>0.0 { score+=2.0 }
+        else if s[i]<=0.0 || s[i+2]!=s[b+2] { continue }
+        else if s[i+11]<1.0 {
+            let producer=s[i+20].to_u64()
+            if producer>0 && s[def(s,producer)+12]>0.0 && s[producer+22]!=i.to_f32() { continue }
+            score+=1.0
+        } else if s[i]>=s[i+15] { continue }
+        if score<best { best=score; pick=i }
+    }
+    pick
+}
+
+// Allocate workers before charging the two ledgers. Every active job on the
+// same side receives the same efficiency, including workers helping a factory.
+priv fn economy(mut s: [f32], a: u64, dt: f32) {
+    let team=if a==0 { 0.0f32 } else if a==RIVAL { 3.0f32 } else { 1.0f32 }
+    let count=s[31].to_u64()
+    for v in [3u64,4u64,10u64,11u64,12u64,13u64,14u64] { s[a+v]=0.0 }
+    for slot in 0..count {
+        let i=index(slot)
+        if s[i+2]!=team { continue }
+        s[i+22]=0.0
+        s[i+23]=0.0
+        if s[i]<=0.0 || s[i+11]<1.0 { continue }
+        if s[extra(i)+2]>0.0 || s[i+32]>0.0 { continue }
+        let k=kind(s,i)
+        let d=spec(k)
+        s[a+3]+=s[d+10]*economy_factor(s,team)
+        s[a+4]+=s[d+11]*economy_factor(s,team)
+        if k==CORE { s[a+12]+=1500.0; s[a+13]+=45000.0 }
+        if (k==384 || k==357) && s[i+38]>0.0 { s[a+11]+=1000.0 }
+        if k==140 { s[a+12]+=20000.0 }
+        if k==141 { s[a+13]+=300000.0 }
+        if s[d+13]>0.0 || k==383 || s[extra(i)+3]>0.0 { s[a+11]+=s[d+9] }
+        if s[d+3]>0.0 { s[a+14]+=1.0 }
+        s[i+24]=std.f32.max(0.0,s[i+24]-dt)
+    }
+    // Reserve one construction site per producer in insertion order.
+    for slot in 0..count {
+        let i=index(slot)
+        if s[i+2]!=team || s[i]<=0.0 || s[i+11]>=1.0 { continue }
+        let b=s[i+20].to_u64()
+        if b==0 || s[b]<=0.0 || s[b+24]>0.0 || s[b+28]!=s[i+28] { continue }
+        let old=s[b+22].to_u64()
+        if old==0 || s[old+18]>s[i+18] { s[b+22]=i.to_f32() }
+    }
+    for slot in 0..count {
+        let b=index(slot)
+        if s[b+2]!=team || s[b]<=0.0 || s[b+11]<1.0 { continue }
+        let d=def(s,b)
+        if s[d+8]<=0.0 || s[extra(b)+2]>0.0 || s[b+32]>0.0 || s[extra(b)+3]>0.0 { continue }
+        let i=s[b+22].to_u64()
+        let factor=1.0f32
+        let patrol=(s[b+17]==2.0 || s[b+17]==4.0) && i==0 && s[b+21]==0.0
+        if patrol {
+            i=patrol_job(s,b)
+            if i==0 { continue }
+            let producer=s[i+20].to_u64()
+            if producer>0 && s[def(s,producer)+12]>0.0 { factor=0.5 }
+            s[b+22]=i.to_f32()
+        }
+        if i==0 && s[b+21]>0.0 {
+            i=s[b+21].to_u64()
+            if s[i]<=0.0 && s[i+27]==0.0 { s[b+21]=0.0; continue }
+            if kind(s,i)<390 && s[i+11]>=1.0 && s[i]>=s[i+15] {
+                if s[i+22]==0.0 { continue }
+                if s[def(s,i)+12]>0.0 { factor=0.5 }
+                i=s[i+22].to_u64()
+            }
+        }
+        if i==0 || s[b+28]!=s[i+28] { continue }
+        let dest=point(s,i+3)
+        if s[d+12]==0.0 && point(s,b+3).distance(dest)>arm(kind(s,b))/radius(s,s[b+28])+s[i+16]*0.07 {
+            order(mut s,b,dest,0)
+            continue
+        }
+        if !patrol && s[d+12]==0.0 { s[b+9]=0.0 }
+        if kind(s,i)>=390 && s[i]>0.0 {
+            let worth=s[def(s,i)+1]
+            let scrap=std.f32.min(worth*s[i]/s[i+15],attribute(s,b,8)*dt)
+            s[a+1]+=scrap
+            s[i]-=scrap*s[i+15]/worth
+            s[b+22]=i.to_f32()
+            if s[i]<=0.001 {
+                s[i]=0.0
+                s[b+21]=0.0
+                s[NAV+1]=0.0
+            }
+            continue
+        }
+        if s[i+27]>0.0 {
+            let scrap=std.f32.min(s[i+27],attribute(s,b,8)*dt)
+            s[a+1]+=scrap
+            s[i+27]-=scrap
+            if s[i+27]<=0.0 { s[b+21]=0.0 }
+            continue
+        }
+        s[b+22]=i.to_f32()
+        s[i+23]+=attribute(s,b,8)*factor
+        s[a+10]+=attribute(s,b,8)*factor
+        s[a+11]+=s[d+9]*factor
+    }
+    let m=s[a+1]+dt*s[a+3]
+    let e=s[a+2]+dt*s[a+4]
+    let power=if s[a+11]>0.0 { std.f32.min(1.0,e/(dt*s[a+11])) } else { 1.0f32 }
+    let efficiency=if s[a+10]>0.0 { std.f32.min(power,m/(dt*s[a+10])) } else { power }
+    s[a+5]=efficiency
+    s[a+6]=power
+    s[a+1]=std.f32.clamp(m-s[a+10]*efficiency*dt,0.0,s[a+12])
+    s[a+2]=std.f32.clamp(e-s[a+11]*power*dt,0.0,s[a+13])
+    for slot in 0..count {
+        let i=index(slot)
+        if s[i+2]!=team || s[i]<=0.0 { continue }
+        let b=s[i+20].to_u64()
+        let cost=std.f32.max(1.0,attribute(s,i,1))
+        if s[i+23]<=0.0 {
+            if s[i+11]<1.0 && (b==0 || s[b]<=0.0) {
+                s[i+25]+=dt
+                if s[i+25]>15.0 {
+                    s[i+11]-=dt*(if kind(s,i)==385 { 650.0 } else { 10.0 })/cost
+                    if s[i+11]<=0.0 { s[i]=0.0 }
+                }
+            }
+            continue
+        }
+        s[i+25]=0.0
+        let delta=dt*efficiency*s[i+23]/cost
+        s[i]=std.f32.min(s[i+15],s[i]+delta*s[i+15])
+        if s[i+11]>=1.0 { continue }
+        s[i+11]+=delta
+        if s[i+11]>=0.99999 {
+            s[i+11]=1.0
+            if is_wall(s,i) { s[NAV+1]=0.0 }
+            s[i+20]=0.0
+            if b>0 && s[def(s,b)+12]>0.0 {
+                s[b+24]=if kind(s,b)==220 || kind(s,b)==228 { 4.0 } else { 3.0 }
+                if kind(s,b)==226 {
+                    s[i+32]=1000.0
+                    s[i+38]=b.to_f32()
+                    s[b+33]+=1.0
+                } else if s[b+9]>0.0 { order(mut s,i,point(s,b+6),s[b+12].to_u64()) }
+            }
+        }
+    }
+}

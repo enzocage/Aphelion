@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#070e19">
+  <script>location.replace("../index.html")</script>
+  <title>APHELION · Orbitalkommando</title>
+</head>
+<body>
+  <audio id="track" preload="metadata"></audio>
+  <canvas id="world"></canvas><canvas id="overlay"></canvas>
+  <div id="hud">
+    <header>
+      <div id="brand"><img data-logo>APHELION</div>
+      <div id="resources">
+        <div class="resource" id="metal"><i data-lucide="box"></i><div><small>METALL</small><b></b><span></span><meter min="0"></meter></div></div>
+        <div class="resource" id="energy"><i data-lucide="zap"></i><div><small>ENERGIE</small><b></b><span></span><meter min="0"></meter></div></div>
+        <div class="resource" id="eff"><i data-lucide="gauge"></i><div><small>EFFIZIENZ</small><b>100 %</b></div></div>
+      </div>
+      <nav>
+        <time>00:00</time>
+        <button id="pause" title="Pause (Leertaste)"><i data-lucide="pause"></i></button>
+        <button id="speed" title="Spieltempo">1×</button>
+        <button id="music" title="Musik stummschalten (M)" aria-label="Musik"><i data-lucide="volume-2"></i></button>
+        <button id="help" title="Steuerung (H)"><i data-lucide="circle-help"></i></button>
+        <button id="menu" title="Partiemenü"><i data-lucide="menu"></i></button>
+      </nav>
+    </header>
+    <aside id="mission">
+      <small><i data-lucide="scan-line"></i> <span id="phase">LANDEPHASE</span></small>
+      <h2 id="objective">Landezone wählen</h2>
+      <p id="hint">Wähle einen Punkt auf der markierten Fläche.</p>
+      <button class="film"><i data-lucide="play"></i> TRAILER</button>
+    </aside>
+    <aside id="planets">
+      <button id="eos" class="active"><i class="planet"></i><span>EOS <small>PLANET</small></span></button>
+      <button id="nyx"><i class="planet"></i><span>NYX <small>MOND</small></span></button>
+    </aside>
+    <div id="controls">
+      <button id="orbits" title="Sonnensystem (O)" aria-label="Sonnensystem"><i data-lucide="orbit"></i></button>
+      <button id="center" title="Commander zentrieren (C)"><i data-lucide="crosshair"></i></button>
+      <button id="angle" title="Bodenansicht (V)"><i data-lucide="camera"></i></button>
+      <button id="plus" title="Näher"><i data-lucide="plus"></i></button>
+      <button id="minus" title="Weiter"><i data-lucide="minus"></i></button>
+      <button id="replay" title="Zeitverlauf"><i data-lucide="history"></i></button>
+    </div>
+    <div id="toast"></div>
+    <div id="warning" hidden></div>
+    <div id="timeline" class="plate" hidden><button id="reviewPlay" title="Rückblick abspielen">▶</button><input type="range" min="0"><output></output><button id="reviewLive">LIVE</button></div>
+    <footer>
+      <section id="selection" class="plate">
+        <div id="portrait"></div><div class="info"><small id="team">EIGENE EINHEIT</small>
+        <h2 id="name">Commander</h2><meter id="health" min="0" max="1" value="1"></meter><span id="hp"></span></div>
+      </section>
+      <section id="palette" class="plate">
+        <div id="tabs"></div><div id="cards"></div>
+      </section>
+      <section id="commands" class="plate">
+        <div id="land"><div><small>LANDEFENSTER</small><strong>02:00</strong></div>
+        <button id="deploy"><i data-lucide="chevrons-down"></i> LANDEN <kbd>↵</kbd></button></div>
+        <div id="orders" hidden>
+          <button id="army" title="Kampfgruppe auswählen (A)"><i data-lucide="group"></i>Armee</button>
+          <button id="stop" title="Stopp (S)"><i data-lucide="octagon"></i>Stopp</button>
+          <button id="loop" title="Produktion wiederholen"><i data-lucide="repeat"></i>Serie</button>
+          <button id="destroy" title="Selbstzerstörung"><i data-lucide="trash-2"></i>Abbau</button>
+        </div>
+      </section>
+    </footer>
+    <div id="tips"></div>
+    <div id="stances"><button id="fire"></button><button id="movement"></button><button id="power"></button></div>
+    <button id="alert"></button>
+  </div>
+  <dialog><div class="bar"><img data-logo><h2></h2><button id="close" aria-label="Schließen">×</button></div>
+    <section id="helpBody">
+      <p>Schalte den feindlichen Commander aus. Dein Gegner landet nordöstlich auf Eos. Baue einen Radarposten, um ihn zu orten.</p>
+      <dl>
+        <dt>Linksklick / Rahmen</dt><dd>Einheit oder Gruppe wählen</dd>
+        <dt>Rechtsklick</dt><dd>Bewegen, angreifen oder Bau unterstützen</dd>
+        <dt>Rechts ziehen</dt><dd>Formation entlang einer Linie</dd>
+        <dt>G / R / P</dt><dd>Marsch / Angriff / Patrouille</dd>
+        <dt>R oder P + links ziehen</dt><dd>Angriffsgebiet oder Kreispatrouille</dd>
+        <dt>Mittel / Alt + ziehen</dt><dd>Planeten drehen</dd>
+        <dt>Mausrad / + −</dt><dd>Zoom</dd>
+        <dt>Umschalt</dt><dd>Auswahl erweitern, Wegpunkt anhängen oder fünf Einheiten bauen</dd>
+        <dt>Strg + 1–9 / 1–9</dt><dd>Gruppe speichern / auswählen</dd>
+        <dt>C / A / S</dt><dd>Commander / Armee / Stopp</dd>
+        <dt>D / E</dt><dd>Reparieren / Verwerten · Punkt oder Kreis</dd>
+        <dt>U / B</dt><dd>Übernehmen / Commander-Impuls</dd>
+        <dt>O</dt><dd>Sonnensystem · Ziel anklicken oder mit rechts Transfer beginnen</dd>
+        <dt>N / I</dt><dd>Nordausrichtung / Zweitansicht</dd>
+        <dt>Shift + F1–F4 / F1–F4</dt><dd>Kamera speichern / aufrufen</dd>
+        <dt>V / M</dt><dd>Bodenansicht / Musik</dd>
+        <dt>Leertaste / F / Esc</dt><dd>Pause / HUD / Abbrechen</dd>
+      </dl>
+      <p>Baue Extraktoren auf Kristallen. Fabriken produzieren Einheiten. Wähle einen Baubot für die nächste Technikstufe. Klicke für einen Transfer mit rechts auf einen Planeten und wähle den Ankunftsort.</p>
+    </section>
+    <section id="menuBody">
+      <div class="match-grid"><button id="nextTrack">Mech Strike</button><button class="film"><i data-lucide="play"></i>Trailer · 0:10</button></div>
+      <label id="volume">LAUTSTÄRKE <input aria-label="Musiklautstärke" type="range" min="0" max="100" step="1"><output></output></label>
+      <p id="result">Partie starten oder fortsetzen</p>
+      <div class="match-grid">
+        <button id="war">Sternenfeldzug</button><button id="systems">Systemeditor</button>
+        <button id="custom">Gefecht einrichten</button><button id="online">Mehrspieler</button>
+      </div>
+      <button id="restart">Neues Gefecht · Landephase</button>
+      <button id="quick">Schnellstart · Basis und Armee</button>
+      <button id="sandbox">Sandbox · Freies Platzieren</button>
+      <div class="match-grid"><button id="save">Spielstand speichern</button>
+      <button id="load">Spielstand laden</button></div>
+    </section>
+  </dialog>
+  <div id="loading">APHELION</div>
+  <!-- app-entry -->
+</body>
+</html>

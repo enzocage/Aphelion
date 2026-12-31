@@ -1,0 +1,57 @@
+#atlas-editor{width:min(930px,95vw);padding:22px;max-height:95dvh;overflow-y:auto;scrollbar-color:#497381 #081421}
+#atlas-editor .atlas-head,#atlas-editor .atlas-actions,#atlas-editor .atlas-library,#atlas-editor .atlas-tabs,#atlas-editor .atlas-seed,#atlas-editor .atlas-choice{display:flex;align-items:center;gap:8px}
+#atlas-editor .atlas-head,#atlas-editor .atlas-actions,#atlas-editor .atlas-choice{justify-content:space-between}
+#atlas-editor .atlas-head{margin-bottom:14px}
+#atlas-editor .atlas-head small{color:var(--cyan)}
+#atlas-editor h2{margin-bottom:0;font-size:30px}
+#atlas-editor button{padding:9px 14px;min-height:37px}
+#atlas-editor .atlas-close{font-size:24px;width:36px;padding:0}
+#atlas-editor .atlas-grid{display:grid;grid-template-columns:1.04fr 1fr;gap:20px;align-items:stretch}
+#atlas-editor .atlas-preview{background:radial-gradient(at 36% 35%,#123b53,#081a2e 59%,#060f18);border:1px solid #33586c;position:relative;display:grid;align-items:center;overflow:hidden;border-radius:4px}
+#atlas-editor canvas{width:100%;height:auto;touch-action:none;cursor:grab}
+#atlas-editor canvas:active{cursor:grabbing}
+#atlas-editor .atlas-legend,#atlas-editor .atlas-caption{position:absolute;pointer-events:none;left:15px;text-shadow:0 2px 6px #000a}
+#atlas-editor .atlas-caption{top:12px}
+#atlas-editor .atlas-caption b{font:600 24px var(--label)}
+#atlas-editor .atlas-caption small{font-size:12px;color:var(--cyan)}
+#atlas-editor .atlas-legend{bottom:11px;color:#bbd1e3;font-size:12px}
+#atlas-editor .atlas-pair{display:grid;grid-template-columns:1.2fr 1fr;gap:13px}
+#atlas-editor label{display:block;color:#b1ccdc;font:500 13px 'Space Grotesk',sans-serif;letter-spacing:0}
+#atlas-editor .atlas-pair label{font:600 13px var(--label);letter-spacing:1.5px}
+#atlas-editor input:not([type=range]),#atlas-editor select{background:#071521;color:white;font:500 14px 'Space Grotesk',sans-serif;border:1px solid #38586c;padding:7px 10px;border-radius:3px;min-width:0;width:100%;height:37px}
+#atlas-editor .atlas-pair select,#atlas-editor .atlas-seed{margin-top:5px}
+#atlas-editor .atlas-seed button{font:22px/1 sans-serif;height:37px;padding:6px 12px}
+#atlas-editor .atlas-choice{margin-bottom:5px}
+#atlas-editor .atlas-choice select{width:63%}
+#atlas-editor .atlas-tabs{margin:12px 0}
+#atlas-editor .atlas-tabs button{flex:1;min-width:max-content;padding:6px 8px}
+#atlas-editor .atlas-tabs .active{box-shadow:inset 0 -2px var(--cyan)}
+#atlas-editor .atlas-range{display:grid;grid-template-columns:115px 1fr 60px;align-items:center;gap:10px;height:34px}
+#atlas-editor .atlas-range input{width:100%;min-width:0}
+#atlas-editor output{text-align:right;font-variant-numeric:tabular-nums;color:#e8faff}
+#atlas-editor .atlas-library{margin-top:16px}
+#atlas-editor .atlas-actions{margin-top:16px;border-top:1px solid #375368;padding-top:16px}
+#atlas-editor .atlas-actions p{font-size:12px}
+#atlas-editor #atlas-start{background:var(--cyan);color:#001d29;font:bold 17px var(--label);letter-spacing:.3px;flex-shrink:0}
+#atlas-editor #atlas-start:hover{background:#bbf6ff}
+#atlas-editor .atlas-report,#atlas-editor #atlas-moon{padding:14px;background:#082031;color:#bce6ed;line-height:1.6;border-left:2px solid var(--cyan);margin:14px 0;font-size:13px}
+@media(max-width:780px){
+  #atlas-editor{padding:12px}
+  #atlas-editor .atlas-grid{gap:12px;grid-template-columns:1fr}
+  #atlas-editor .atlas-preview{height:clamp(170px,26vh,300px);justify-items:center}
+  #atlas-editor canvas{height:clamp(170px,26vh,300px);width:auto}
+  #atlas-editor .atlas-range{grid-template-columns:101px 1fr 55px;height:30px}
+  #atlas-editor .atlas-library{flex-wrap:wrap}
+  #atlas-editor .atlas-library button{flex:1}
+  #atlas-editor .atlas-legend{font-size:10px;left:auto;right:9px;bottom:6px}
+}
+
+#atlas-editor .atlas-tools{display:flex;align-items:center;gap:7px;margin:6px 0}
+#atlas-editor .atlas-tools button{font-size:12px;padding:4px 8px;min-height:30px}
+#atlas-editor .atlas-tools small{font-size:12px;letter-spacing:.3px}
+#atlas-editor [data-pane="paint"] p{font-size:12px}
+#atlas-editor .atlas-tabs{flex-wrap:wrap}
+#atlas-editor .atlas-tabs button{font-size:13px}
+#atlas-editor :disabled{opacity:.55}
+#atlas-editor .atlas-harvest{display:flex;align-items:center;gap:7px;margin-top:3px;cursor:pointer}
+#atlas-editor .atlas-harvest input[type=checkbox]{width:16px;height:16px;margin:0}

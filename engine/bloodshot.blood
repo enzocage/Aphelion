@@ -1,0 +1,193 @@
+// Bloodshot 78bab21877f5a845ae6ff08d9bc53a455de41bc7, src/geometry/mesh
+// Extracted from transform3d, mesh3d and mesh3d_primitives. See LICENSE.bloodshot.
+/// Y-up, right-handed scene coordinates. The columns carry both orientation
+/// and scale. Angles are radians, positions and travel are in scene units.
+namespace bloodshot
+
+@derive(Copy)
+pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
+@inline pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+@inline pub fn V3.add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+@inline pub fn V3.sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+@inline pub fn V3.mul(a: V3, s: f32) -> V3 { v3(a.x * s, a.y * s, a.z * s) }
+@inline pub fn V3.cross(a: V3, b: V3) -> V3 { v3(a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x) }
+@inline pub fn V3.length(a: V3) -> f32 { std.f32.sqrt(a.x*a.x + a.y*a.y + a.z*a.z) }
+@inline pub fn V3.unit(a: V3) -> V3 { let d = a.length(); if d > 0.000000001 { a.mul(1.0 / d) } else { a } }
+/// Linearly interpolate from `a` (`t = 0`) to `b` (`t = 1`).
+@inline pub fn V3.lerp(a: V3, b: V3, t: f32) -> V3 {
+    v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+}
+/// Squared Euclidean distance between `a` and `b`.
+@inline pub fn V3.distance_sq(a: V3, b: V3) -> f32 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    let dz = a.z - b.z
+    dx * dx + dy * dy + dz * dz
+}
+/// Euclidean distance between `a` and `b`.
+@inline pub fn V3.distance(a: V3, b: V3) -> f32 { std.f32.sqrt(a.distance_sq(b)) }
+@derive(Copy)
+pub struct UV3D { pub u: f32, pub v: f32 }
+/// Indexed triangle mesh in local space. Structurally implements `std.Clone`
+/// (`mesh.clone()` deep-copies all four buffers; Blood needs no `@derive(Clone)`).
+pub struct Mesh3D {
+    pub positions: Vec<V3> = []
+    pub normals: Vec<V3> = []
+    pub uvs: Vec<UV3D> = []
+    pub indices: Vec<u32> = []
+}
+pub fn Mesh3D.vertex(mut m: Mesh3D, p: V3, n: V3, u: f32, v: f32) {
+    m.positions.push(p)
+    m.normals.push(n)
+    m.uvs.push(UV3D { u, v })
+}
+pub fn Mesh3D.triangle(mut m: Mesh3D, a: u64, b: u64, c: u64) {
+    m.indices.push(a.to_u32())
+    m.indices.push(b.to_u32())
+    m.indices.push(c.to_u32())
+}
+/// Walk up the outside and down the inside to give a lathe real wall thickness.
+/// (radius, height); duplicate the first point at the end to close an annulus.
+@derive(Copy)
+pub struct Profile3D { pub radius: f32, pub height: f32 }
+pub fn profile3d(r: f32, y: f32) -> Profile3D { Profile3D { radius: r, height: y } }
+
+/// Revolve `path` around Y with `segments` sides. `u` runs `0..1` around the ring; `v` advances
+/// uniformly by profile-point index (`i / last`), NOT arc length. Walk outward from the bottom
+/// axis (`radius = 0`) up the outside so outward normals and cap normals face the right way.
+pub fn Mesh3D.lathe(path: [Profile3D], segments: u64) -> Mesh3D {
+    let m = Mesh3D {}
+    if path.len < 2 || segments < 3 { return m }
+    let last = path.len - 1; let stride = segments + 1
+    let looped = path[0].radius == path[last].radius && path[0].height == path[last].height
+    m.positions.reserve(path.len * stride)
+    m.normals.reserve(path.len * stride)
+    m.uvs.reserve(path.len * stride)
+    m.indices.reserve(last * segments * 6)
+    let cs = Vec.with_capacity<f32>(stride)
+    let sn = Vec.with_capacity<f32>(stride)
+    let us = Vec.with_capacity<f32>(stride)
+    for j in 0..stride {
+        let a = (j % segments).to_f32() * std.f32.TAU / segments.to_f32()
+        cs.push(std.f32.cos(a))
+        sn.push(-std.f32.sin(a))
+        us.push(j.to_f32() / segments.to_f32())
+    }
+    for i in 0..path.len {
+        let p = path[i]; let v = i.to_f32() / last.to_f32()
+        let lo = if i > 0 { i - 1 } else if looped { last - 1 } else { i }
+        let hi = if i < last { i + 1 } else if looped { 1u64 } else { i }
+        let a = v3(p.height - path[lo].height, path[lo].radius - p.radius, 0.0).unit()
+        let b = v3(path[hi].height - p.height, p.radius - path[hi].radius, 0.0).unit()
+        let n = if p.radius == 0.0 { v3(0.0, if a.y + b.y > 0.0 { 1.0 } else { -1.0 }, 0.0) } else { a.add(b).unit() }
+        for j in 0..stride {
+            let c = cs[j]; let s = sn[j]
+            m.vertex(v3(c*p.radius, p.height, s*p.radius), v3(c*n.x, n.y, s*n.x), us[j], v)
+            if i > 0 && j < segments {
+                let k = (i-1)*(segments+1) + j
+                if path[i-1].radius > 0.0 { m.triangle(k, k+1, k+segments+1) }
+                if p.radius > 0.0 { m.triangle(k+segments+1, k+1, k+segments+2) }
+            }
+        }
+    }
+    m
+}
+priv fn spherical_uv(n: V3) -> (f32, f32) {
+    let y = std.f32.clamp(n.y, -1.0, 1.0)
+    let v = 1.0 - std.f32.acos(y) / std.f32.PI
+    let u = if n.x * n.x + n.z * n.z <= 1.0e-12 {
+        0.5
+    } else {
+        0.5 + std.f32.atan2(-n.z, n.x) / std.f32.TAU
+    }
+    (std.f32.clamp(u, 0.0, 1.0), std.f32.clamp(v, 0.0, 1.0))
+}
+
+/// Regular octahedron centered at the origin with 8 outward CCW triangles and
+/// flat face normals (24 vertices, clean per-face UVs in `[0, 1]`). Returns an
+/// empty mesh when `radius` is non-positive or non-finite.
+pub fn Mesh3D.octahedron(radius: f32) -> Mesh3D {
+    let m = Mesh3D {}
+    if !(radius > 0.0) || !std.f32.is_finite(radius) { return m }
+    let ring = [v3(0.0, 0.0, radius), v3(radius, 0.0, 0.0), v3(0.0, 0.0, -radius), v3(-radius, 0.0, 0.0)]
+    let top = v3(0.0, radius, 0.0)
+    let bot = v3(0.0, -radius, 0.0)
+    for i in 0..4u64 {
+        let a = ring[i]
+        let b = ring[(i + 1) % 4]
+        let u0 = i.to_f32() * 0.25
+        let u1 = (i + 1).to_f32() * 0.25
+        let um = 0.5 * (u0 + u1)
+        let nt = a.sub(top).cross(b.sub(top)).unit()
+        let bt = m.positions.len()
+        m.vertex(top, nt, um, 1.0)
+        m.vertex(a, nt, u0, 0.5)
+        m.vertex(b, nt, u1, 0.5)
+        m.triangle(bt, bt + 1, bt + 2)
+        let nb = b.sub(bot).cross(a.sub(bot)).unit()
+        let bb = m.positions.len()
+        m.vertex(bot, nb, um, 0.0)
+        m.vertex(b, nb, u1, 0.5)
+        m.vertex(a, nb, u0, 0.5)
+        m.triangle(bb, bb + 1, bb + 2)
+    }
+    m
+}
+
+priv fn icosphere_midpoint(mut verts: Vec<V3>, mut cache: Map<u64, u32>, a: u32, b: u32) -> u32 {
+    let lo = if a < b { a } else { b }
+    let hi = if a < b { b } else { a }
+    let key = (lo.to_u64() << 32) | hi.to_u64()
+    if cache.lookup(key) is .Some(idx) { return idx }
+    let mid = verts[a.to_u64()].add(verts[b.to_u64()]).unit()
+    let idx = verts.len().to_u32()
+    verts.push(mid)
+    cache.insert(key, idx)
+    idx
+}
+
+/// Geodesic icosphere centered at the origin with `20 * 4^subdivisions` outward
+/// CCW triangles (`subdivisions` clamped to `0..=5`: `0` -> 20, `1` -> 80,
+/// `2` -> 320, `3` -> 1,280, `4` -> 5,120, `5` -> 20,480), shared vertices,
+/// unit-projected smooth outward normals, and finite spherical UVs in `[0, 1]`
+/// (no NaNs at the poles). Returns an empty mesh when `radius` is non-positive
+/// or non-finite.
+pub fn Mesh3D.icosphere(radius: f32, subdivisions: u32) -> Mesh3D {
+    let m = Mesh3D {}
+    if !(radius > 0.0) || !std.f32.is_finite(radius) { return m }
+    let subs = std.num.min<u32>(subdivisions, 5u32)
+    let t = (1.0 + std.f32.sqrt(5.0)) * 0.5
+    let verts: Vec<V3> = [
+        v3(-1.0, t, 0.0).unit(), v3(1.0, t, 0.0).unit(), v3(-1.0, -t, 0.0).unit(), v3(1.0, -t, 0.0).unit(),
+        v3(0.0, -1.0, t).unit(), v3(0.0, 1.0, t).unit(), v3(0.0, -1.0, -t).unit(), v3(0.0, 1.0, -t).unit(),
+        v3(t, 0.0, -1.0).unit(), v3(t, 0.0, 1.0).unit(), v3(-t, 0.0, -1.0).unit(), v3(-t, 0.0, 1.0).unit(),
+    ]
+    let tris: Vec<(u32, u32, u32)> = [
+        (0u32, 11u32, 5u32), (0u32, 5u32, 1u32), (0u32, 1u32, 7u32), (0u32, 7u32, 10u32), (0u32, 10u32, 11u32),
+        (1u32, 5u32, 9u32), (5u32, 11u32, 4u32), (11u32, 10u32, 2u32), (10u32, 7u32, 6u32), (7u32, 1u32, 8u32),
+        (3u32, 9u32, 4u32), (3u32, 4u32, 2u32), (3u32, 2u32, 6u32), (3u32, 6u32, 8u32), (3u32, 8u32, 9u32),
+        (4u32, 9u32, 5u32), (2u32, 4u32, 11u32), (6u32, 2u32, 10u32), (8u32, 6u32, 7u32), (9u32, 8u32, 1u32),
+    ]
+    for _ in 0..subs {
+        let cache: Map<u64, u32> = Map.new()
+        let next = Vec.with_capacity<(u32, u32, u32)>(tris.len() * 4)
+        for (a, b, c) in tris {
+            let ab = icosphere_midpoint(mut verts, mut cache, a, b)
+            let bc = icosphere_midpoint(mut verts, mut cache, b, c)
+            let ca = icosphere_midpoint(mut verts, mut cache, c, a)
+            next.push((a, ab, ca))
+            next.push((b, bc, ab))
+            next.push((c, ca, bc))
+            next.push((ab, bc, ca))
+        }
+        tris = move next
+    }
+    for n in verts {
+        let (u, v) = spherical_uv(n)
+        m.vertex(n.mul(radius), n, u, v)
+    }
+    for (a, b, c) in tris {
+        m.triangle(a.to_u64(), b.to_u64(), c.to_u64())
+    }
+    m
+}

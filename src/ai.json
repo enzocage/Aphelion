@@ -1,0 +1,6 @@
+{
+  "balanced":{"label":"Ausgewogen","factory":218,"squad":[265,265,265,267],"first":85,"interval":55,"threshold":0.55,"reserve":1},
+  "raid":{"label":"Blitzangriff","factory":218,"squad":[265,265,266,265],"first":57,"interval":35,"threshold":0.25,"reserve":0},
+  "armor":{"label":"Panzerdivision","factory":219,"squad":[286,286,287,289],"first":128,"interval":82,"threshold":0.7,"reserve":2},
+  "air":{"label":"Luftüberfall","factory":220,"squad":[305,306,305,308],"first":112,"interval":70,"threshold":0.45,"reserve":1}
+}

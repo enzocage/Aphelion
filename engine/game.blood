@@ -1,0 +1,368 @@
+namespace game
+
+// Shared layout in src/engine.js. Pointers into the entity pool are offsets in floats.
+// Each side has a 32-word ledger. The immutable catalog starts at 64.
+priv const FIRST: u64 = 9664
+priv const ROW: u64 = 40
+priv const LIMIT: u64 = 2000
+priv const EXTRA: u64 = FIRST+ROW*LIMIT
+priv const BULLETS: u64 = EXTRA+16*LIMIT
+priv const SETTINGS: u64 = BULLETS+2048*16
+priv const MODS: u64 = SETTINGS+64
+priv const SITES: u64 = MODS+400*6
+priv fn extra(i: u64) -> u64 { EXTRA+(i-FIRST)/ROW*16 }
+priv const CORE: u64 = 132
+priv fn spec(k: u64) -> u64 { 64+k*24 }
+priv fn kind(s: [f32], i: u64) -> u64 { s[i+1].to_u64() }
+priv fn def(s: [f32], i: u64) -> u64 { spec(kind(s,i)) }
+priv fn index(slot: u64) -> u64 { FIRST+slot*ROW }
+priv fn valid(s: [f32], i: u64) -> bool {
+    i>=FIRST && i<index(s[31].to_u64()) && (i-FIRST)%ROW==0
+}
+priv fn front(x: f32, y: f32) -> bloodshot.V3 {
+    bloodshot.v3(x,y,std.f32.sqrt(1.0-x*x-y*y))
+}
+priv fn point(s: [f32], i: u64) -> bloodshot.V3 { bloodshot.v3(s[i],s[i+1],s[i+2]) }
+priv fn write(mut s: [f32], i: u64, p: bloodshot.V3) {
+    s[i]=p.x
+    s[i+1]=p.y
+    s[i+2]=p.z
+}
+priv fn radius(s: [f32], planet: f32) -> f32 {
+    let r=s[SETTINGS+4+planet.to_u64()]
+    if r>0.0 { return r }
+    if planet==0.0 { 600.0 } else { 280.0 }
+}
+priv fn economy_factor(s: [f32], team: f32) -> f32 {
+    let f=if team==3.0 { s[SETTINGS+35] } else { s[SETTINGS+9+team.to_u64()] }
+    if f>0.0 { f } else { 1.0 }
+}
+priv fn attribute(s: [f32], i: u64, field: u64) -> f32 {
+    let raw=s[def(s,i)+field]
+    if s[i+2]!=0.0 { return raw }
+    let off=if field==8 { 4u64 } else if field==5 { 2u64 } else { field }
+    let f=s[MODS+kind(s,i)*6+off]
+    if f>0.0 { raw*f } else { raw }
+}
+priv fn spawn(mut s: [f32], k: u64, team: f32, p: bloodshot.V3, progress: f32, planet: f32) -> u64 {
+    for slot in 0..LIMIT {
+        let i=index(slot)
+        if s[i]>0.0 || s[i+27]>0.0 { continue }
+        for j in i..i+ROW { s[j]=0.0 }
+        for j in extra(i)..extra(i)+16 { s[j]=0.0 }
+        s[SERVICE+slot*6]=0.0
+        let a=spec(k)
+        s[i+1]=k.to_f32()
+        s[i+2]=team
+        let spawn_point=p
+        let profile=motion(k,s[a+7],planet)
+        if !permits(s,profile,p) {
+            obstacles(mut s)
+            let near=closest_node(s,p,profile,planet.to_u64(),false)
+            if near==0 || p.distance(point(s,node(near)))>0.16 { return 0 }
+            spawn_point=point(s,node(near))
+        }
+        s[i]=attribute(s,i,0)*std.f32.max(0.01,progress)
+        write(mut s,i+3,spawn_point)
+        s[i+11]=progress
+        s[i+15]=attribute(s,i,0)
+        s[i+16]=s[a+2]
+        s[30]+=1.0
+        s[31]=std.f32.max(s[31],slot.to_f32()+1.0)
+        s[i+18]=s[30]
+        if is_wall(s,i) { s[NAV+1]=0.0 }
+        s[i+19]=if team==0.0 { 0.33 } else { -1.26 }
+        s[i+28]=planet
+        return i
+    }
+    0
+}
+
+priv fn reset(mut s: [f32], p: bloodshot.V3, mode: u32) {
+    for j in 0..64 { s[j]=0.0 }
+    for j in FIRST..SETTINGS { s[j]=0.0 }
+    for j in SERVICE..NAV { s[j]=0.0 }
+    for j in SETTINGS+24..SETTINGS+32 { s[j]=0.0 }
+    init_nav(mut s)
+    s[NAV+1]=0.0
+    for slot in 0..LIMIT { s[path(index(slot))+6]=0.0 }
+    for j in RIVAL..SETTINGS+64 { s[j]=0.0 }
+    for a in [0u64,32u64,RIVAL] {
+        if a==RIVAL && (mode>1u32 || s[SETTINGS+34]==0.0) { continue }
+        s[a+1]=1500.0
+        s[a+2]=45000.0
+        s[a+3]=20.0
+        s[a+4]=2000.0
+        s[a+5]=1.0
+        s[a+6]=1.0
+        s[a+12]=1500.0
+        s[a+13]=45000.0
+    }
+    s[9]=if s[SETTINGS+21]>0.0 { s[SETTINGS+21] } else { 85.0 }
+    s[16]=mode.to_f32()
+    let _=spawn(mut s,CORE,0.0,p,1.0,0.0)
+    let _=spawn(mut s,CORE,1.0,front(0.414,0.454),1.0,0.0)
+    for team in 0..2 {
+        s[SETTINGS+24+team]=1.0+s[SETTINGS+14+team]
+        for j in 0..s[SETTINGS+14+team].to_u64() {
+            let start=point(s,index(team)+3)
+            let delta=bloodshot.v3(0.0,if j==0 { -0.15 } else { 0.15 },0.0)
+            let _=spawn(mut s,CORE,team.to_f32(),start.add(delta).unit(),1.0,0.0)
+        }
+    }
+    if rivals(s) { start_rival(mut s) }
+    if mode==1u32 {
+        for (k,x,y) in [
+            (218u64,-0.072f32,0.211f32),(135u64,-0.336,0.274),(133u64,-0.28,0.149),
+            (367u64,-0.067,0.36),(265u64,0.005,0.273),(286u64,0.019,0.338),
+            (286u64,0.073,0.312),(265u64,0.045,0.223),(270u64,0.09,0.254),(381u64,-0.148,0.135)
+        ] { let _=spawn(mut s,k,0.0,front(x,y),1.0,0.0) }
+    }
+}
+
+priv fn order(mut s: [f32], i: u64, p: bloodshot.V3, enemy: u64) {
+    if s[i+9]==0.0 || s[i+12]!=enemy.to_f32() || point(s,i+6).distance(p)>0.001 {
+        s[path(i)+6]=0.0
+        s[i+39]=0.0
+    }
+    write(mut s,i+6,p)
+    write(mut s,i+29,p)
+    s[i+9]=1.0
+    s[i+12]=enemy.to_f32()
+    s[i+17]=0.0
+}
+
+priv fn place(s: [f32], k: u64, p: bloodshot.V3, planet: f32) -> u32 {
+    let a=spec(k)
+    let h=if planet==0.0 { elevation(s,p.x,p.y,p.z) } else { 0.1f32 }
+    if s[a+7]==3.0 && h>=0.0 { return 7u32 }
+    if s[a+7]==0.0 && (h<0.042 || h>0.24) { return 2u32 }
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+28]!=planet || s[def(s,i)+3]>0.0 { continue }
+        let d=p.distance(point(s,i+3))
+        if k==134 && kind(s,i)==133 && d<0.015 && s[i+2]==0.0 { continue }
+        if d<(s[i+16]+s[a+2])*0.096 { return 3u32 }
+    }
+    0u32
+}
+
+priv fn buy(mut s: [f32], k: u64, builder: u64, goal: bloodshot.V3, preview: bool) -> u32 {
+    if k>=390 || s[spec(k)]==0.0 { return 1u32 }
+    if s[21+s[24].to_u64()]>0.0 || s[MODS+k*6+5]!=0.0 { return 1u32 }
+    if k==386 && (s[24]!=1.0 || s[SETTINGS+6]!=1.0 || !pad_ok(s,goal,3.0)) { return 11u32 }
+    if k==385 && (s[24]!=1.0 || (s[SETTINGS+4]>0.0 && s[SETTINGS+7]==0.0)) { return 11u32 }
+    if k==139 && (s[24]!=1.0 || s[SETTINGS+6]!=2.0) { return 11u32 }
+    if s[24]==1.0 && s[SETTINGS+6]==2.0 && s[spec(k)+7]!=4.0 { return 11u32 }
+    if s[spec(k)+7]==3.0 && (s[24]!=0.0 || s[SETTINGS+8]!=0.0) { return 7u32 }
+    if k==137 && (s[24]!=0.0 || !pad_ok(s,goal,2.0)) { return 11u32 }
+    let sandbox=s[16]==2.0
+    if !sandbox && (k==133 || k==134) && s[SETTINGS+32]>0.0 && !pad_ok(s,goal,if s[24]==0.0 { 1.0 } else { 4.0 }) { return 5u32 }
+    if k==386 && place(s,k,goal,s[24])!=0u32 { return 3u32 }
+    if sandbox {
+        if preview { return 0u32 }
+        if spawn(mut s,k,s[25],goal,1.0,s[24])==0 { return 8u32 }
+        return 0u32
+    }
+    if !valid(s,builder) || s[builder]<=0.0 || s[builder+32]>0.0 || s[builder+2]!=0.0 || s[builder+11]<1.0 || s[builder+28]!=s[24] { return 4u32 }
+    let allowed=false
+    for j in 16..24 { if s[spec(k)+j]==s[builder+1] { allowed=true } }
+    if !allowed { return 4u32 }
+    let p=goal
+    let factory=s[def(s,builder)+12]>0.0
+    if factory {
+        if kind(s,builder)==226 {
+            let loaded=0u64
+            for slot in 0..s[31].to_u64() {
+                let t=index(slot)
+                if s[t]>0.0 && (s[t+20]==builder.to_f32() || (s[t+32]>100.0 && s[t+38]==builder.to_f32())) { loaded+=1 }
+            }
+            if loaded>=16 { return 12u32 }
+        }
+        let a=s[30]*2.4
+        p=point(s,builder+3).add(bloodshot.v3(std.f32.cos(a)*0.096,std.f32.sin(a)*0.096,0.0)).unit()
+    } else {
+        let code=place(s,k,p,s[24])
+        if preview || code!=0u32 { return code }
+    }
+    let i=spawn(mut s,k,0.0,p,0.0,s[24])
+    if i==0 { return 8u32 }
+    if k==134 {
+        for slot in 0..s[31].to_u64() {
+            let j=index(slot)
+            if kind(s,j)==133 && s[j+2]==0.0 && s[j+28]==s[24] && p.distance(point(s,j+3))<0.015 { s[j]=0.0 }
+        }
+    }
+    s[i+20]=builder.to_f32()
+    s[17]=i.to_f32()
+    0u32
+}
+
+priv fn tick(mut s: [f32], dt: f32) {
+    s[NAV+6]=0.0
+    s[0]+=dt
+    if s[16]<2.0 { ai(mut s) }
+    if rivals(s) { rival_ai(mut s) }
+    service_units(mut s)
+    economy(mut s,0,dt)
+    economy(mut s,32,dt)
+    if rivals(s) { economy(mut s,RIVAL,dt) }
+    claim(mut s,dt)
+    sight(mut s)
+    for slot in 0..s[31].to_u64() {
+        let i=index(slot)
+        if s[i]<=0.0 || s[i+11]<1.0 { continue }
+        if s[i+32]>0.0 { if s[i+32]<100.0 { s[i+32]-=dt }; continue }
+        if s[i+2]!=2.0 { fight(mut s,i,dt) }
+    }
+    mines(mut s)
+    tick_projectiles(mut s,dt)
+    strategic(mut s,dt)
+    outcome(mut s)
+}
+
+// Reset, tick, purchase, move/attack, hold, preview, assist, scrap, transfer.
+@export("game_root")
+pub fn root(mut s: [f32], action: u32, param: u32, target: u32, x: f32, y: f32, z: f32) -> u32 {
+    if action==10u32 { return mesh(mut s,param,target) }
+    if action==11u32 { return model(mut s,param) }
+    if action==12u32 && s.len>0 { s[0]=elevation(s,x,y,z); return 0u32 }
+    if action==15u32 { return END.to_u32() }
+    if s.len<END { return 1u32 }
+    if action==21u32 { s[NAV]=0.0; return 0u32 }
+    if action==19u32 { return route_preview(mut s,param.to_u64()) }
+    let p=bloodshot.v3(x,y,z).unit()
+    if action==0u32 { reset(mut s,p,param); return 0u32 }
+    if action==26u32 && s[0]==0.0 && param<400u32 && target<12u32 && p.length()>0.99 {
+        if s[spec(param.to_u64())]==0.0 { return 1u32 }
+        let unit=spawn(mut s,param.to_u64(),(target%3u32).to_f32(),p,1.0,((target/3u32)%2u32).to_f32())
+        if unit==0 { return 8u32 }
+        if target>=6u32 { s[unit]=0.0; s[unit+27]=s[def(s,unit)+1]*0.5 }
+        return 0u32
+    }
+    if s[8]!=0.0 { return 1u32 }
+    if action==1u32 { tick(mut s,std.f32.clamp(x,0.0,0.1)); return 0u32 }
+    let i=param.to_u64()
+    let j=target.to_u64()
+    if action==2u32 || action==5u32 {
+        if p.length()<0.99 { return 2u32 }
+        return buy(mut s,i,j,p,action==5u32)
+    }
+    if !valid(s,i) || s[i]<=0.0 || s[i+32]>0.0 || s[i+2]!=0.0 || s[i+11]<1.0 { return 1u32 }
+    let k=kind(s,i)
+    if action==27u32 {
+        return service_order(mut s,i,j,p,bloodshot.v3(x,y,z).length())
+    }
+    if action==3u32 || action==4u32 || action==6u32 || action==7u32 || action==17u32 || action==18u32 || action==23u32 {
+        service_stop(mut s,i)
+    }
+    if action==22u32 && j<3 && x>=0.0 && x<=2.0 {
+        s[extra(i)+j]=x
+        return 0u32
+    }
+    if action==23u32 {
+        if !valid(s,j) || capture_rate(k)==0.0 || kind(s,j)>=390 || kind(s,j)==CORE || s[j]<=0.0 || s[j+11]<1.0 || allied(s,s[j+2],0.0) || s[j+28]!=s[i+28] || s[j+32]>0.0 { return 1u32 }
+        s[extra(i)+3]=j.to_f32()
+        s[extra(i)+5]=s[j+18]
+        s[i+21]=0.0
+        s[i+12]=0.0
+        return 0u32
+    }
+    if action==25u32 && k==CORE { return pulse(mut s,i,p) }
+    if action==3u32 || action==4u32 || action==6u32 || action==7u32 || action==17u32 || action==18u32 { s[extra(i)+3]=0.0 }
+    if action==13u32 {
+        if k==380 && s[i+33]>=30000.0 && s[i+34]<=0.0 {
+            s[i+33]-=30000.0
+            s[i+34]=9.0
+            write(mut s,i+35,p)
+            return 0u32
+        }
+        if (k==385 || k==386) && s[i+34]==0.0 && enough(s,i) {
+            s[i+34]=if k==385 { 30.0 } else { 45.0 }
+            return 0u32
+        }
+        if k==226 || k==375 { return launch(mut s,i,j,p) }
+        return 9u32
+    }
+    if action==14u32 {
+        if k==338 || k==304 {
+            if s[i+38]>0.0 {
+                if s[i+28]==1.0 && s[SETTINGS+6]==2.0 { return 11u32 }
+                let cargo=s[i+38].to_u64()
+                if !permits(s,motion(kind(s,cargo),1.0,s[i+28]),point(s,i+3)) { return 2u32 }
+                s[cargo+28]=s[i+28]
+                write(mut s,cargo+3,point(s,i+3))
+                s[cargo+32]=0.0
+                s[i+38]=0.0
+                return 0u32
+            }
+            if !valid(s,j) || s[j]<=0.0 || s[j+11]<1.0 || s[j+32]>0.0 || s[j+2]!=0.0 || s[j+28]!=s[i+28] || s[def(s,j)+7]!=1.0 || s[def(s,j)+3]<=0.0 || (k==304 && kind(s,j)==CORE) { return 1u32 }
+            if point(s,i+3).distance(point(s,j+3))>0.15 { return 10u32 }
+            s[j+32]=1.0
+            s[j+38]=0.0
+            s[j+9]=0.0
+            s[j+12]=0.0
+            s[i+38]=j.to_f32()
+            return 0u32
+        }
+        if !valid(s,j) || s[j]<=0.0 || (kind(s,j)!=384 && kind(s,j)!=357) || s[j+2]!=0.0 || i==j { return 1u32 }
+        if k==384 || k==357 { s[i+38]=j.to_f32(); s[j+38]=i.to_f32(); return 0u32 }
+        if s[def(s,i)+7]!=1.0 || s[j+38]==0.0 { return 1u32 }
+        s[i+38]=j.to_f32()
+        order(mut s,i,point(s,j+3),0)
+        return 0u32
+    }
+    if (action==17u32 || action==18u32) && s[def(s,i)+3]>0.0 && p.length()>0.99 {
+        order(mut s,i,p,0)
+        s[i+17]=if action==17u32 { 1.0 } else { 2.0 }
+        write(mut s,i+35,point(s,i+3))
+        s[i+21]=0.0
+        return 0u32
+    }
+    // A circular patrol keeps its center instead of a return endpoint.
+    if action==20u32 && s[i+17]==2.0 && p.length()>0.99 {
+        if p.distance(point(s,i+6))<0.03 { return 1u32 }
+        write(mut s,i+35,p)
+        s[i+17]=4.0
+        return 0u32
+    }
+    if action==16u32 {
+        s[i+39]=std.f32.clamp(x,0.0,attribute(s,i,3))
+        return 0u32
+    }
+    if action==4u32 {
+        s[i+17]=0.0
+        s[i+39]=0.0
+        s[i+9]=0.0
+        s[i+12]=0.0
+        s[i+21]=0.0
+        for slot in 0..s[31].to_u64() {
+            let t=index(slot)
+            if s[t+11]<1.0 && s[t+20]==i.to_f32() { s[t+20]=0.0 }
+        }
+        return 0u32
+    }
+    if action==8u32 && s[def(s,i)+7]==4.0 && s[def(s,i)+3]>0.0 && j<2 && s[21+j]==0.0 && s[i+32]<=0.0 {
+        s[i+28]=j.to_f32()
+        s[i+32]=6.0
+        write(mut s,i+3,p)
+        s[i+9]=0.0
+        s[i+12]=0.0
+        return 0u32
+    }
+    if j>0 && (!valid(s,j) || s[j+28]!=s[i+28]) { return 1u32 }
+    if action==6u32 && j>0 && s[def(s,i)+8]>0.0 && s[j+2]==0.0 && s[j]>0.0 {
+        s[i+21]=j.to_f32()
+        return 0u32
+    }
+    if action==7u32 && j>0 && (s[j+27]>0.0 || (kind(s,j)>=390 && s[j]>0.0)) && s[def(s,i)+8]>0.0 {
+        s[i+21]=j.to_f32()
+        return 0u32
+    }
+    if action==9u32 { hit(mut s,i,s[i]); return 0u32 }
+    if j>0 && (s[j]<=0.0 || allied(s,s[j+2],0.0)) { return 1u32 }
+    if action!=3u32 || p.length()<0.99 { return 1u32 }
+    order(mut s,i,p,j)
+    s[i+21]=0.0
+    return 0u32
+}

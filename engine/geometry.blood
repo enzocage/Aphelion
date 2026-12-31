@@ -1,0 +1,83 @@
+namespace game
+
+// Expand indexed meshes to triangles for flat face normals in the GPU host.
+@export("game_mesh")
+pub fn mesh(mut output: [f32], sides: u32, count: u32) -> u32 {
+    if count > 64 || sides > 64 || count.to_u64()*2 > output.len { return 0u32 }
+    let path: Vec<bloodshot.Profile3D> = []
+    for i in 0..count.to_u64() {
+        path.push(bloodshot.profile3d(output[2*i], output[2*i+1]))
+    }
+    let m = if count == 0u32 {
+        bloodshot.Mesh3D.icosphere(1.0, sides)
+    } else {
+        bloodshot.Mesh3D.lathe(path, sides.to_u64())
+    }
+    if m.indices.len()*3 > output.len { return 0u32 }
+    for i in 0..m.indices.len() {
+        let v = m.positions[m.indices[i].to_u64()]
+        output[3*i] = v.x
+        output[3*i+1] = v.y
+        output[3*i+2] = v.z
+    }
+    (m.indices.len()*3).to_u32()
+}
+
+// Unit-vector sampling keeps the poles and the longitude seam continuous.
+priv fn island(u: f32, v: f32, w: f32, radius: f32) -> f32 {
+    radius - std.f32.sqrt(u*u + v*v + w*w)
+}
+
+priv fn classic(x: f32, y: f32, z: f32) -> f32 {
+    let a = std.f32.sin(12.0*x+4.0*y)*std.f32.cos(10.0*y-6.0*z)
+    let b = std.f32.sin(25.0*z+22.0*y)*std.f32.cos(29.0*x-11.0*z)
+    let shore = a*0.06 + b*0.03 + std.f32.sin(75.0*x+37.0*y-32.0*z)*0.012
+    let west = island(x+0.21, y-0.25, z-0.94, 0.415)
+    let east = island(x-0.45, y-0.46, z-0.76, 0.315)
+    let south = island(x-0.44, y+0.27, z-0.85, 0.395)
+    let cape = island(x+0.58, y+0.22, z-0.76, 0.29)
+    let basin = std.f32.max(std.f32.max(west, east), std.f32.max(south, cape))
+    let far = std.f32.sin(5.0*x-2.0*y)*std.f32.cos(6.0*y+4.0*z)*0.26+0.01
+    let land = std.f32.max(basin, std.f32.min(far, 0.52-z)) + shore
+    let ridges = std.f32.max(0.0, std.f32.min(1.0, (land-0.035)*10.0))
+    let peaks = std.f32.max(0.0, 0.45 - 4.0*std.f32.abs(y+0.31*x-0.60) + a*0.3 + b*0.23)
+    let base = std.f32.clamp((bloodshot.v3(x,y,z).distance(bloodshot.v3(0.414,0.454,0.789))-0.11)*12.0,0.0,1.0)
+    let high = base* std.f32.max(peaks, 0.35 - 3.8*std.f32.abs(y-0.48*x+0.47) - a*0.34 + b*0.27)
+    std.f32.clamp(land*2.6,-0.6,0.135) + ridges*(high + 0.04*b + 0.025*a)
+}
+
+// Sample the same field for pathfinding, construction and both GPU views.
+// Keep the two landing areas clear even on a volcanic or very wet seed.
+@export("game_height")
+pub fn sample(x: f32, y: f32, z: f32, seed: f32, water: f32, height: f32, scale: f32) -> f32 {
+    terrain(x,y,z,seed,water,height,scale)
+}
+priv fn terrain(x: f32, y: f32, z: f32, seed: f32, water: f32, height: f32, scale: f32) -> f32 {
+    if scale==0.0 || (seed==0.0 && water==23.0 && height==14.0 && scale==100.0) {
+        return classic(x,y,z)
+    }
+    let p=bloodshot.v3(x,y,z)
+    let home=p.distance(front(-0.196,0.29))
+    let enemy=p.distance(front(0.414,0.454))
+    let safe=std.f32.clamp((std.f32.min(home,enemy)-0.25)*6.0,0.0,1.0)
+    let k=100.0/std.f32.max(50.0,scale)
+    let phase=seed*0.70710678
+    let a=std.f32.sin((4.8*x+1.6*y-3.1*z)*k+phase)
+    let b=std.f32.cos((5.5*y+3.1*z-1.6*x)*k+seed*0.376)
+    let c=std.f32.sin((7.0*z+6.5*y+3.0*x)*k+seed*0.278)
+    let ridge=std.f32.sin((13.0*x+10.0*y+6.0*z)*k+phase+b)
+    let crag=std.f32.cos((17.0*z-18.0*x+15.0*y)*k+seed*0.556)
+    let detail=std.f32.sin(39.0*z+32.0*y-48.0*x+phase)
+    let shelf=a*0.20+b*0.19+c*0.14+ridge*0.055+crag*0.034+detail*0.012
+    let land=if water<=0.0 { 0.13+shelf*0.09 } else { shelf+0.38-water*0.013 }
+    let hills=std.f32.max(0.0,1.0-std.f32.abs(a+b*0.65)*2.6)
+    let roughness=std.f32.max(0.0,hills*0.47+ridge*0.08+crag*0.07+detail*0.04-0.09)
+    let relief=height*0.064*(roughness+0.021*crag+0.008*detail)
+    let soil=std.f32.clamp(land*1.65,-0.6,0.137)+std.f32.clamp(land*9.0,0.0,1.0)*relief
+    let plateau=0.132+0.0008*height*ridge
+    plateau+(soil-plateau)*safe
+}
+
+pub fn elevation(s: [f32], x: f32, y: f32, z: f32) -> f32 {
+    terrain(x,y,z,s[SETTINGS],s[SETTINGS+1],s[SETTINGS+2],s[SETTINGS+3])
+}

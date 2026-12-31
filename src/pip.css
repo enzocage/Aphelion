@@ -15,3 +15,7 @@
   .pin-view small{font-size:10px}
   .pin-flight{right:66px;top:102px}
 }
+@media(max-height:480px){
+  .pin-view{bottom:106px;width:175px}
+  .pin-flight{right:100px;top:50px}
+}

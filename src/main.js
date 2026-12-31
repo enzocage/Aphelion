@@ -795,7 +795,11 @@ window.addEventListener('keydown',e=>{
   if(mode&&!e.ctrlKey&&!e.metaKey)chooseMode(mode[0])
   if(key==='h')modal(true)
   if(key==='x'&&s[16]===2&&active())s[25]=1-s[25]
-  if(key==='f'){$('#hud').hidden=!$('#hud').hidden;$('#overlay').hidden=$('#hud').hidden}
+  if(key==='f'){
+    $('#hud').hidden=!$('#hud').hidden
+    $('#overlay').hidden=$('#hud').hidden
+    v.invalidate()
+  }
   if(!e.ctrlKey&&!e.metaKey&&['+','=','-'].includes(key)){
     e.preventDefault()
     zoom(key==='-'?1:-1)
@@ -867,10 +871,10 @@ function frame(now){
   // Use one camera pose for picking, tactical icons, effects and geometry.
   const moved=v.advance(dt)
   if(moved&&hover&&ui.build)ui.preview=preview(hover.x,hover.y)
-  world.render(s,ui,dt,now)
-  fx.update(s,ui,paused||cursor||blocked()||ended?0:dt)
+  const iconsOnly=world.render(s,ui,dt,now)
+  const activeEffects=fx.update(s,ui,paused||cursor||blocked()||ended?0:dt)
   pip.render(s)
-  v.render((!ui.landing&&!paused&&!ended&&!blocked())||!!ui.preview||!!cursor)
+  v.render((!ui.landing&&!paused&&!ended&&!blocked())||!!ui.preview||!!cursor,iconsOnly&&!activeEffects)
   requestAnimationFrame(frame)
 }
 iconize()

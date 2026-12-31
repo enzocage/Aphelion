@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Quaternion} from 'three'
+import {Group,Mesh,PlaneGeometry,Quaternion} from 'three'
 import {R,V,front} from '../src/world.js'
 import {surfaceCamera} from '../src/camera.js'
 import {wheelSteps,wheelControl,nextScale,approachScale,chartZoom,STEP} from '../src/zoom.js'
@@ -173,4 +173,49 @@ test('the system map has an independent bounded scale and retains the pointed po
   near(chart.advance(1).factor,1.8)
   chart.reset()
   assert.deepEqual(chart.advance(.02),{factor:1,x:0,y:0})
+})
+
+test('strategic symbols blend in smoothly and reach full opacity in portrait and landscape',()=>{
+  for(const [w,h,top,bottom] of [[1280,800,74,622],[390,844,56,709]]){
+    const orbit=surfaceCamera()
+    orbit.resize(w,h,top,bottom)
+    assert.equal(orbit.tacticalBlend(),0)
+    let mixed=false
+    for(let i=0;i<60&&!orbit.zoomInfo().far;i++){
+      const before=orbit.tacticalBlend()
+      orbit.zoomBy(.25)
+      settle(orbit)
+      const now=orbit.tacticalBlend()
+      assert.ok(now>=before)
+      if(now>0&&now<1)mixed=true
+    }
+    assert.ok(mixed)
+    assert.equal(orbit.tacticalBlend(),1)
+  }
+})
+
+test('wheel input uses the visible terrain face at the cursor instead of a fixed nominal elevation',()=>{
+  const globe=new Group()
+  const orbit=surfaceCamera(globe.quaternion)
+  orbit.resize(1280,800,74,622)
+  const ground=new Mesh(new PlaneGeometry(9,9))
+  globe.add(ground)
+  orbit.setGround(ground)
+  for(const height of [0,.82]){
+    ground.position.z=R+height
+    globe.quaternion.identity()
+    const n=front(0,0)
+    orbit.focus(n)
+    settle(orbit)
+    const actual=V(2,1.3,R+height)
+    const r=actual.length(),point=actual.normalize()
+    const pixel=orbit.project(point,r-R)
+    assert.ok(point.distanceTo(orbit.pick(pixel.x,pixel.y))<1e-6)
+    orbit.zoomBy(-2,pixel.x,pixel.y)
+    settle(orbit)
+    const projected=orbit.project(point,r-R)
+    near(pixel.x,projected.x)
+    near(pixel.y,projected.y)
+    assert.ok(point.distanceTo(orbit.pick(pixel.x,pixel.y))<1e-6)
+  }
 })

@@ -122,7 +122,7 @@ dd{margin:0}
   #mission,#planets{top:68px}#hint,#planets span,#selection{display:none}
   #mission{padding:3px 7px}h2{font-size:19px}
   #planets button{padding:2px}
-  #controls{display:flex;top:62%;gap:3px}
+  #controls{grid-template-columns:repeat(2,29px);top:calc(50% - 32px);transform:translateY(-50%);gap:3px}
   #tabs{height:30px}.card{height:78px;min-width:72px}.card img{height:39px}.card b{font-size:14px}
   #toast{top:120px}#timeline,#tips{bottom:144px}#orders button{min-height:44px}
 }
@@ -138,7 +138,7 @@ dd{margin:0}
   .card img{width:98%}
 }
 @media(max-width:600px){
-  #controls{top:auto;bottom:120px}
+  #controls{display:flex;top:auto;bottom:178px;transform:none}
   #mission p{max-width:140px}
 }
 #volume,#zoomSpeed{display:flex;align-items:center;gap:12px;color:var(--cyan);padding:12px 0 10px}
@@ -183,3 +183,36 @@ dd{margin:0}
 #mission .film{padding:7px 12px;color:var(--cyan);font:600 14px var(--label);letter-spacing:1.6px}
 #mission .film svg{width:14px;height:14px}
 #mission .film:hover{color:white}
+
+/* Short landscape windows keep both command rows clear of the zoom buttons. */
+@media(min-width:821px) and (min-height:621px) and (max-height:765px){
+  #controls{grid-template-columns:repeat(2,38px);top:48%}
+  #magnification{top:50%}
+}
+@media(min-width:601px) and (max-height:520px){
+  #planets{display:flex}
+}
+@media(max-height:480px){
+  :root{--gap:7px}
+  header{height:44px}
+  #mission,#planets{top:51px}
+  #mission h2{margin:2px 0}
+  #mission .film{padding:4px 7px}
+  #planets{display:flex}
+  #controls{display:flex;top:auto;bottom:142px;transform:none}
+  #stances,#tips,#timeline{bottom:106px}
+  #palette{padding:0 6px 6px}
+  #tabs{height:24px}
+  #cards{padding-top:2px}
+  .card,.orderCard{height:59px}
+  .card{padding-bottom:2px}
+  .card img{height:26px}
+  .card b{font-size:13px}
+  .card span{font-size:11px;margin:0}
+  #commands{padding:4px}
+  #orders{gap:4px}
+  #orders button{min-height:33px;padding:2px;gap:0}
+  #land>div{margin-bottom:5px}
+  #land button{height:43px}
+  #alert{top:100px}
+}

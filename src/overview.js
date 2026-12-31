@@ -56,6 +56,37 @@ function star(engine){
   return group
 }
 
+// Prefer a label directly under a planet. Near an edge, try above and
+// beside it before covering another world, its label or the central star.
+export function placeLabels(targets,sun,width,top,bottom){
+  const placed=[]
+  for(const body of targets){
+    const {x,y,r,half}=body
+    const dx=r+half+15,dy=r+35
+    let best=Infinity
+    for(const [ox,oy] of [[0,dy],[0,-dy],[dx,0],[-dx,0],[dx,dy],[-dx,dy],[dx,-dy],[-dx,-dy]]){
+      const px=T.MathUtils.clamp(x+ox,half+6,width-half-6)
+      const py=T.MathUtils.clamp(y+oy,top+20,bottom-20)
+      let score=Math.abs(x+ox-px)+Math.abs(y+oy-py)
+      for(const planet of [sun,...targets]){
+        const gapX=Math.max(0,Math.abs(planet.x-px)-half)
+        const gapY=Math.max(0,Math.abs(planet.y-py)-19)
+        score+=8*Math.max(0,planet.r+10-Math.hypot(gapX,gapY))
+      }
+      for(const label of placed){
+        const h=half+label.half+6-Math.abs(px-label.labelX)
+        const v=44-Math.abs(py-label.labelY)
+        score+=8*Math.max(0,Math.min(h,v))
+      }
+      if(score>=best)continue
+      best=score
+      body.labelX=px;body.labelY=py
+      if(best===0)break
+    }
+    placed.push(body)
+  }
+}
+
 export function overviewScene(renderer,engine,sky){
   const scene=new T.Scene()
   scene.background=sky.background
@@ -82,12 +113,11 @@ export function overviewScene(renderer,engine,sky){
     incline=T.MathUtils.clamp(incline+dy*.004,.32,.88)
   }
   function chooseBody(x,y){
-    for(const t of targets){
-      if(t.dead)continue
-      if(Math.hypot(x-t.x,y-t.y)<t.r+10||
-         Math.abs(x-t.x)<t.half&&Math.abs(y-t.labelY)<22)return t.id
-    }
-    return null
+    const live=targets.filter(t=>!t.dead)
+    const planet=live.find(t=>Math.hypot(x-t.x,y-t.y)<t.r+10)
+    if(planet)return planet.id
+    if(overlay.hidden)return null
+    return live.find(t=>Math.abs(x-t.labelX)<t.half&&Math.abs(y-t.labelY)<22)?.id??null
   }
   function rebuild(c){
     for(const body of planets){
@@ -101,7 +131,7 @@ export function overviewScene(renderer,engine,sky){
     yaw=0;incline=.78
   }
   function marker(body,active,caption){
-    const {x,y,r,id,dead,labelY}=body
+    const {x,y,r,id,dead,labelX,labelY}=body
     const ink=dead?'#ff8b67':active?'#73f8ff':'#e7f2ff'
     ctx.strokeStyle=ink
     if(dead){
@@ -119,13 +149,13 @@ export function overviewScene(renderer,engine,sky){
     }
     ctx.lineWidth=1
     ctx.beginPath()
-    ctx.roundRect(x-body.half,labelY-19,body.half*2,38,5)
+    ctx.roundRect(labelX-body.half,labelY-19,body.half*2,38,5)
     ctx.fillStyle='#061522f2';ctx.fill()
     ctx.strokeStyle=active?ink:'#5d8295';ctx.stroke()
     ctx.fillStyle=ink;ctx.font='600 17px "Barlow Condensed", sans-serif'
-    ctx.fillText(names[id].toUpperCase(),x,labelY-6)
+    ctx.fillText(names[id].toUpperCase(),labelX,labelY-6)
     ctx.fillStyle='#c0d8e9';ctx.font='500 11px "Space Grotesk", sans-serif'
-    ctx.fillText(dead?'Zerstört':caption,x,labelY+9)
+    ctx.fillText(dead?'Zerstört':caption,labelX,labelY+9)
   }
   function traffic(s,counts){
     const [a,b]=targets
@@ -155,21 +185,22 @@ export function overviewScene(renderer,engine,sky){
     }
     return total?total+' im Transfer · '+Math.ceil(time)+' s':''
   }
-  function draw(s,ui,c,dt){
+  function draw(s,ui,c,dt,viewport){
     if(c!==config)rebuild(c)
     const w=innerWidth,h=innerHeight
     const compact=w<820||h<=620
     if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h}
     ctx.clearRect(0,0,w,h)
-    const top=compact?75:112,bottom=h-(compact?142:197)
-    const space=Math.max(100,bottom-top)
+    const padding=overlay.hidden?0:compact?13:24
+    const top=viewport.top+padding,bottom=viewport.bottom-padding
+    const space=Math.max(1,bottom-top)
     centerY=(top+bottom)/2
     viewHeight=space
     const scale=zoom.advance(dt)
-    const dist=Math.min(w*.41,space*.86)*scale.factor
-    const separation=dist*(.47+c.moonOrbit/75000)
+    let dist=Math.min(w*.41,space*.86)*scale.factor
+    let separation=dist*(.47+c.moonOrbit/75000)
     const radii=[dist*(.14+Math.min(.036,c.radius*.000031)),dist*(.076+Math.min(.045,c.moonRadius*.00006))]
-    const sunRadius=dist*.183
+    let sunRadius=dist*.183
     const {eos,relative}=orbitState(c,s[0])
     const axis=new T.Euler(incline,0,yaw)
     const root=V()
@@ -180,8 +211,14 @@ export function overviewScene(renderer,engine,sky){
     const right=Math.max(sunRadius,earth.x+radii[0],moon.x+radii[1])
     const high=Math.max(sunRadius,earth.y+radii[0],moon.y+radii[1])
     const low=Math.min(-sunRadius,earth.y-radii[0],moon.y-radii[1])
-    const x0=w/2-(right+left)/2+scale.x*w
-    const y0=centerY+(high+low)/2+scale.y*space
+    // Fit the unzoomed system at every orbital angle. Manual magnification
+    // remains independent of this fit so scrolling can still reveal details.
+    const fit=Math.min(1,(w-20)*scale.factor/(right-left),space*scale.factor/(high-low))
+    for(const point of positions)point.multiplyScalar(fit)
+    radii[0]*=fit;radii[1]*=fit
+    dist*=fit;separation*=fit;sunRadius*=fit
+    const x0=w/2-(right+left)*fit/2+scale.x*w
+    const y0=centerY+(high+low)*fit/2+scale.y*space
     camera.left=-x0;camera.right=w-x0;camera.top=y0;camera.bottom=y0-h
     camera.updateProjectionMatrix()
     sun.scale.setScalar(sunRadius)
@@ -202,19 +239,15 @@ export function overviewScene(renderer,engine,sky){
       return {id,x:x0+point.x,y:y0-point.y,r,dead,half:compact?41:64}
     })
     renderer.render(scene,camera)
+    if(overlay.hidden)return
     ctx.save()
     ctx.textAlign='center';ctx.textBaseline='middle'
     ctx.font='600 16px "Barlow Condensed", sans-serif'
     ctx.fillStyle='#fff0c1'
     ctx.fillText('HELIOS',x0,y0+sunRadius+20)
     const counts=[0,0],transit=traffic(s,counts)
+    placeLabels(targets,{x:x0,y:y0,r:sunRadius},w,top,bottom)
     for(const t of targets){
-      const other=targets[1-t.id]
-      const dy=t.r+35
-      const down=t.y+dy
-      const overlap=Math.abs(t.x-other.x)<t.half+other.r&&Math.abs(down-other.y)<other.r+28
-      t.labelY=(down+23>bottom||overlap)&&t.y-dy>top?t.y-dy:down
-      if(t.id&&Math.abs(other.labelY-t.labelY)<45&&Math.abs(t.x-other.x)<2*t.half+2)t.labelY=t.labelY===down?t.y-dy:down
       const type=t.id?c.moon:c.biome
       const caption=compact?types[type]:types[type]+'  ·  '+counts[t.id]+' eigene'
       marker(t,ui.planet===t.id,caption)

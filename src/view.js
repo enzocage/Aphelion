@@ -14,19 +14,20 @@ export function view(engine,canvas) {
   const globe=new T.Group()
   const orbit=surfaceCamera(globe.quaternion)
   const {camera,north,project}=orbit
-  let dirty=true
+  let dirty=true,viewport
   let config=defaultSystem,body=0,space=null,overviewOn=false
   function overview(on=!overviewOn){
     if(overviewOn===!!on)return overviewOn
     overviewOn=!!on
     document.body.classList.toggle('show-orbits',overviewOn)
+    document.querySelector('#magnification').classList.remove('show')
     dirty=true
     return overviewOn
   }
   function drawOverview(s,ui,dt){
     if(!overviewOn)return
     space??=overviewScene(renderer,engine,scene)
-    space.draw(s,ui,config,dt)
+    space.draw(s,ui,config,dt,viewport)
   }
   function chooseBody(x,y){
     return overviewOn&&space?space.chooseBody(x,y):null
@@ -38,15 +39,16 @@ export function view(engine,canvas) {
     sites[id]??=resourcePoints(config,id?(x,y,z)=>satelliteHeight(config.moon,x,y,z):engine.height,!!id)
     selectWorld(sites[id],config.moon)
     terrain[id]??=environment(engine,!!id,config,sites[id],pads())
-    for(const t of terrain)if(t)globe.remove(t)
-    globe.add(terrain[id]);moon.visible=!id
+    for(const t of terrain)if(t)globe.remove(t.group)
+    globe.add(terrain[id].group);moon.visible=!id
+    orbit.setGround(terrain[id].ground)
   }
   function system(settings){
     const c=normalizeSystem(settings)
     if(!terrain.length||JSON.stringify(config)!==JSON.stringify(c)){
       for(const old of terrain)if(old){
-        globe.remove(old)
-        old.traverse(m=>{m.geometry?.dispose();m.material?.dispose();if(m.isInstancedMesh)m.dispose()})
+        globe.remove(old.group)
+        old.group.traverse(m=>{m.geometry?.dispose();m.material?.dispose();if(m.isInstancedMesh)m.dispose()})
       }
       terrain.length=sites.length=0
       config=c
@@ -96,6 +98,7 @@ export function view(engine,canvas) {
   function layout(){
     const top=header.getBoundingClientRect().bottom
     const bottom=footer.getBoundingClientRect().top||innerHeight
+    viewport={top,bottom}
     orbit.resize(innerWidth,innerHeight,top,bottom)
     dirty=true
   }
@@ -140,7 +143,7 @@ export function view(engine,canvas) {
     const pin=orbit.insetCamera(a,w/h)
     const pose=new T.Quaternion().fromArray(a.quaternion)
     const previous=globe.quaternion.clone()
-    const hidden=globe.children.filter(m=>m.visible&&m!==terrain[body])
+    const hidden=globe.children.filter(m=>m.visible&&m!==terrain[body].group)
     const target=new T.WebGLRenderTarget(w,h)
     target.texture.colorSpace=T.SRGBColorSpace
     const prev=renderer.getRenderTarget()
@@ -149,7 +152,7 @@ export function view(engine,canvas) {
       globe.quaternion.copy(pose)
       for(const m of hidden)m.visible=false
       renderer.setRenderTarget(target)
-      terrain[body].userData.prepare(pin,pose)
+      terrain[body].prepare(pin,pose)
       renderer.render(scene,pin)
       renderer.readRenderTargetPixels(target,0,0,w,h,rgba)
     }finally{
@@ -170,11 +173,17 @@ export function view(engine,canvas) {
     }
     return {image,project,config}
   }
-  function render(animated){
-    if(!dirty&&!animated)return
-    if(dirty)terrain[body].userData.prepare(camera,globe.quaternion)
+  let cachedGlobe=false
+  function render(animated,terrainOnly){
+    // In the strategic view all moving contacts are on the 2D layer. Reuse
+    // the globe until a camera change, an effect or an orbit requires 3D.
+    const orbitingMoon=body===0&&(config.seed!==0||config.phase!==defaultSystem.phase||config.moonOrbit!==defaultSystem.moonOrbit||config.mass!==defaultSystem.mass)
+    const cacheable=terrainOnly&&!orbitingMoon
+    if(!dirty&&(!animated||cacheable&&cachedGlobe))return
+    cachedGlobe=cacheable
+    if(dirty)terrain[body].prepare(camera,globe.quaternion)
     dirty=false
-    if(body===0&&(config.seed!==0||config.phase!==defaultSystem.phase||config.moonOrbit!==defaultSystem.moonOrbit||config.mass!==defaultSystem.mass)){
+    if(orbitingMoon){
       const orbit=orbitState(config,engine.state[0]).relative
       const size=Math.tan(camera.fov*Math.PI/360)*85
       moon.position.x=size*camera.aspect*.82*orbit.x/config.moonOrbit

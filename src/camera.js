@@ -42,7 +42,7 @@ export function surfaceCamera(orientation=new Quaternion()){
   const raycaster=new Raycaster()
   const sphere=new Sphere(V(),groundRadius)
   let width,height,centerY,far,close=false,locked=false,tilt=0
-  let scale=altitude(home),target=scale,pin=null
+  let scale=altitude(home),target=scale,pin=null,ground=null
 
   // Keep the optical axis in the middle of the playable area at *all*
   // zoom levels. Only the explicit ground view (V) tilts toward the horizon.
@@ -112,8 +112,17 @@ export function surfaceCamera(orientation=new Quaternion()){
     sphere.radius=radius
     return ray(cam,x,y).intersectSphere(sphere,V())?.normalize()??null
   }
-  function pick(x=width/2,y=centerY,radius=groundRadius){
-    const p=surface(camera,x,y,radius)
+  function setGround(mesh){
+    ground=mesh
+    pin=null
+  }
+  function groundHit(x,y){
+    ground.updateWorldMatrix(true,false)
+    ray(camera,x,y)
+    return raycaster.intersectObject(ground,false)[0]?.point
+  }
+  function pick(x=width/2,y=centerY,radius){
+    const p=ground&&radius==null?groundHit(x,y)?.normalize():surface(camera,x,y,radius??groundRadius)
     return p?p.applyQuaternion(orientation.clone().invert()):null
   }
   function project(n,h=0){
@@ -162,11 +171,14 @@ export function surfaceCamera(orientation=new Quaternion()){
     }
     return q
   }
-  function zoomBy(steps,x=width/2,y=centerY,radius=groundRadius){
+  function zoomBy(steps,x=width/2,y=centerY,radius){
     const next=nextScale(scale,target,steps,altitude(near),altitude(far))
     if(next===target)return
     if(!pin||pin.x!==x||pin.y!==y){
-      if(!surface(camera,x,y,radius)){
+      // Sample actual relief just once per pointer position. All subsequent
+      // frames can intersect its sphere cheaply, even over mountains or sea.
+      if(radius==null)radius=ground?groundHit(x,y)?.length():groundRadius
+      if(!radius||!surface(camera,x,y,radius)){
         // Sky and the empty margin around a globe use a central surface ray.
         x=width/2;y=centerY+(close?height*.08:0);radius=groundRadius
       }
@@ -204,5 +216,5 @@ export function surfaceCamera(orientation=new Quaternion()){
   function zoomInfo(){
     return {factor:Math.exp(altitude(home)-target),near:target<=altitude(near),far:target>=altitude(far)}
   }
-  return {camera,insetCamera,tacticalBlend,advance,resize,focus,zoomBy,zoomInfo,rotate,north,anchor,cinematic,pick,project}
+  return {camera,insetCamera,tacticalBlend,setGround,advance,resize,focus,zoomBy,zoomInfo,rotate,north,anchor,cinematic,pick,project}
 }

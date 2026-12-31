@@ -238,6 +238,7 @@ export function effects(v,engine){
         attr.needsUpdate=true
       }
     }
+    return pools.some(mesh=>mesh.visible)
   }
   return {land,update,reset}
 }

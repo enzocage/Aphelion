@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {Group,Matrix4,Quaternion,Vector3,Color,MeshStandardMaterial} from 'three'
+import {Group,Matrix4,Quaternion,Color,MeshStandardMaterial} from 'three'
 import {loadEngine} from '../src/engine.js'
 import {surfaceCamera} from '../src/camera.js'
 import {defaultSystem} from '../src/systems.js'
@@ -73,20 +73,26 @@ test('scenery follows the camera, retaining the right tint and geometry at each 
     const visible=group.children.filter(c=>c.visible)
     assert.equal(visible.length,1)
     const [mesh]=visible
-    assert.equal(mesh.count,1)
-    assert.equal(mesh.geometry,shape)
+    const {index,drawRange,attributes}=mesh.geometry
+    assert.equal(drawRange.count,shape.attributes.position.count)
     const tint=new Color()
-    mesh.getColorAt(0,tint)
-    assert.ok(tint.equals(color))
-    const version=mesh.instanceMatrix.version
+    for(let i=0;i<drawRange.count;i++){
+      const vertex=index.getX(i)
+      tint.fromBufferAttribute(attributes.color,vertex)
+      assert.ok(tint.equals(color))
+      const expected=V().fromBufferAttribute(shape.attributes.position,i)
+      expected.z+=color===frontColor?10:-10
+      assert.ok(V().fromBufferAttribute(attributes.position,vertex).distanceTo(expected)<1e-5)
+    }
+    const version=index.version
     scenery.update(orbit.camera,pose)
-    assert.equal(mesh.instanceMatrix.version,version)
+    assert.equal(index.version,version)
   }
   check(distant,frontColor)
   orbit.zoomBy(-100)
   orbit.advance(1)
   check(near,frontColor)
-  orbit.focus(new Vector3(0,0,-1))
+  orbit.focus(V(0,0,-1))
   orbit.advance(1)
   check(near,backColor)
   orbit.focus(front(.8,.6))

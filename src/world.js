@@ -245,7 +245,6 @@ export function environment(engine,lunar,c,points,pads=[]) {
     const mat=new T.MeshStandardMaterial({roughness:1,vertexColors:k!==0,emissive:k===2?0x005987:0})
     scenery.add(list,[rock,pine,shard][k],mat,k===1?distantPine:null)
   })
-  group.userData.prepare=scenery.update
   // Integrate an atmosphere along each camera ray using its closest approach.
   const glow=new T.Mesh(new T.SphereGeometry(12,48,32),new T.ShaderMaterial({
     transparent:true,depthWrite:false,depthTest:false,blending:T.AdditiveBlending,side:T.BackSide,
@@ -264,7 +263,7 @@ export function environment(engine,lunar,c,points,pads=[]) {
   }
   glow.renderOrder=1
   group.add(glow)
-  return group
+  return {group,ground,prepare:scenery.update}
 }
 
 export function sky(scene,renderer,engine) {

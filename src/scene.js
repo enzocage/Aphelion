@@ -310,6 +310,7 @@ export function actors(v,engine,art){
         marker(p,'#cfffff');prev=p
       }
     }else if(drag?.formation)line(drag,{x:drag.x+drag.dx,y:drag.y+drag.dy},'#aaffff',3)
+    return strategic===1&&!preview
   }
   function hit(x,y){
     let best=null,dist=Infinity

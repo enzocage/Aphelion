@@ -5,6 +5,4 @@ body.show-orbits #hud::after{content:'SONNENSYSTEM';position:absolute;left:var(-
   body.show-orbits #hud::after{top:73px;font-size:13px;letter-spacing:1.7px}
 }
 body.show-orbits #orbits{background:#125269;border-color:var(--cyan);color:var(--cyan)}
-@media(min-width:821px) and (min-height:621px) and (max-height:680px){
-  #controls{display:grid;grid-template-columns:repeat(2,38px);top:50%}
-}
+@media(max-height:480px){body.show-orbits #hud::after{top:55px}}
